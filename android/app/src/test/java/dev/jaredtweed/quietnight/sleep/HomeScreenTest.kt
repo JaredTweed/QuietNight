@@ -11,7 +11,13 @@ import android.widget.TextView
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.slider.Slider
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.timepicker.MaterialTimePicker
+import dev.jaredtweed.quietnight.LicensesActivity
 import dev.jaredtweed.quietnight.MainActivity
+import dev.jaredtweed.quietnight.NightColors
+import dev.jaredtweed.quietnight.R
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Before
@@ -193,6 +199,74 @@ class HomeScreenTest {
                 it.text.contains("Screen filter and Quiet steps work independently")
             })
             dialog.dismiss()
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun materialTimePickerSavesOnlyTheSelectedCustomBoundary() {
+        val app = RuntimeEnvironment.getApplication()
+        SleepSettings.write(app, SleepConfig(mode = ScheduleMode.CUSTOM, start = 22 * 60, end = 7 * 60))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val start = views(activity.window.decorView).filterIsInstance<Button>()
+                .single { it.text.startsWith("START\n") }
+            start.performClick()
+            val picker = activity.supportFragmentManager.findFragmentByTag("schedule-start") as MaterialTimePicker
+            assertEquals(22, picker.hour)
+            assertEquals(0, picker.minute)
+            picker.hour = 19
+            picker.minute = 35
+            picker.requireView().findViewById<View>(com.google.android.material.R.id.material_timepicker_ok_button)
+                .performClick()
+            assertEquals(19 * 60 + 35, SleepSettings.read(app).start)
+            assertEquals(7 * 60, SleepSettings.read(app).end)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun coordinateFieldsShowErrorsInlineBeforeSavingValidValues() {
+        val app = RuntimeEnvironment.getApplication()
+        SleepSettings.write(app, SleepConfig(mode = ScheduleMode.SUN))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            views(activity.window.decorView).filterIsInstance<Button>()
+                .single { it.text.toString() == "Time zone · automatic" }.performClick()
+            val choices = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            choices.listView.performItemClick(choices.listView.getChildAt(2), 2, 0)
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            val (latitude, longitude) = views(dialog.window!!.decorView).filterIsInstance<TextInputLayout>()
+            assertEquals(TextInputLayout.BOX_BACKGROUND_OUTLINE, latitude.boxBackgroundMode)
+            latitude.editText!!.setText("91")
+            longitude.editText!!.setText("-97.2")
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            assertNotNull(latitude.error)
+            assertNull(longitude.error)
+            assertTrue(dialog.isShowing)
+            assertNull(SleepSettings.read(app).latitude)
+
+            latitude.editText!!.setText("49.9")
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            val saved = SleepSettings.read(app)
+            assertEquals(49.9, saved.latitude!!, 0.0)
+            assertEquals(-97.2, saved.longitude!!, 0.0)
+            assertEquals(SunLocationSource.SAVED_LOCATION, saved.sunLocationSource)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun licensesUsesTheSharedCardsAndRetainsSelectableLicenseText() {
+        val controller = Robolectric.buildActivity(LicensesActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val all = views(activity.window.decorView)
+            val cards = all.filterIsInstance<MaterialCardView>()
+            assertEquals(3, cards.size)
+            assertTrue(cards.all { it.cardBackgroundColor.defaultColor == NightColors(activity).surface })
+            val apache = all.filterIsInstance<TextView>().single { it.isTextSelectable }
+            assertTrue(apache.text.contains("Apache License"))
+            assertTrue(apache.text.contains("END OF TERMS AND CONDITIONS"))
+            all.single { it.contentDescription == activity.getString(androidx.appcompat.R.string.abc_action_bar_up_description) }
+                .performClick()
+            assertTrue(activity.isFinishing)
         } finally { controller.pause().stop().destroy() }
     }
 

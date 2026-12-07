@@ -7,11 +7,19 @@
         <item name="colorSecondary">@color/gv_accent_text</item>
         <item name="colorOnSecondary">@color/gv_background</item>
         <item name="colorSurface">@color/gv_surface</item>
+        <item name="colorSurfaceContainerLow">@color/gv_surface</item>
         <item name="colorOnSurface">@color/gv_text_primary</item>
         <item name="colorOnSurfaceVariant">@color/gv_text_secondary</item>
         <item name="colorOutline">@color/gv_surface_stroke</item>
+        <item name="colorOutlineVariant">@color/gv_surface_stroke</item>
+        <item name="textInputStyle">@style/Widget.Material3.TextInputLayout.OutlinedBox</item>
         <item name="android:colorBackground">@color/gv_background</item>
         <item name="android:windowBackground">@color/gv_background</item>
         <item name="android:statusBarColor">@color/gv_background</item>
+        <item name="android:popupMenuStyle">@style/Widget.QuietNight.PopupMenu</item>
+    </style>
+
+    <style name="Widget.QuietNight.PopupMenu" parent="android:style/Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_night_menu</item>
     </style>
 </resources>
