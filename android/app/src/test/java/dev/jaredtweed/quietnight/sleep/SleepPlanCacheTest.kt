@@ -36,4 +36,16 @@ class SleepPlanCacheTest {
             assertEquals(SleepSchedule.plan(config, at, zone), cache.plan(config, at, zone))
         }
     }
+
+    @Test fun visualAndAudioSettingsReuseTheSolarPlanUntilItsLocationChanges() {
+        val cache = SleepPlanCache()
+        val solar = config.copy(mode = ScheduleMode.SUN)
+        val first = cache.plan(solar, now, zone)
+        val edited = solar.copy(screen = true, audio = true, dim = 80, warmth = 90,
+            fadeInMinutes = 60, latitude = 48.0, longitude = -97.0)
+        assertSame(first, cache.plan(edited, now, zone))
+        val saved = edited.copy(sunLocationSource = SunLocationSource.SAVED_LOCATION)
+        assertNotSame(first, cache.plan(saved, now, zone))
+        assertNotSame(cache.plan(saved, now, zone), cache.plan(saved.copy(latitude = 60.0), now, zone))
+    }
 }

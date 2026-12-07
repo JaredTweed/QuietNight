@@ -69,6 +69,7 @@ class SleepPlatformTest {
             start = (minute + 60) % 1440, end = (minute + 120) % 1440))
         SleepScheduler.reconcile(context)
         verify(alarms).setExactAndAllowWhileIdle(eq(AlarmManager.RTC_WAKEUP), anyLong(), any(PendingIntent::class.java))
+        verify(alarms, never()).cancel(any(PendingIntent::class.java))
         assertEquals(0, starts); assertEquals(1, stops)
     }
     @Test fun audioOnlyStartsWithoutOverlayOrSettingsAccess() {
@@ -76,6 +77,7 @@ class SleepPlatformTest {
         SleepSettings.write(context, SleepConfig(audio = true))
         SleepScheduler.reconcile(context)
         assertEquals(1, starts)
+        verify(alarms).cancel(any(PendingIntent::class.java))
     }
     @Test fun screenControlsWaitForOverlayPermission() {
         ShadowSettings.setCanDrawOverlays(false)
@@ -108,6 +110,7 @@ class SleepPlatformTest {
             start = (minute + 60) % 1440, end = (minute + 120) % 1440))
         SleepScheduler.reconcile(context)
         assertEquals(1, starts)
+        verify(alarms).cancel(any(PendingIntent::class.java))
     }
 
     @Test fun screenSettingsCannotOverwriteBluetoothFloor() {
@@ -182,6 +185,32 @@ class SleepPlatformTest {
         } finally { controller.destroy() }
     }
 
+    @Test fun foregroundServiceTeardownLeavesTheConnectedServiceInChargeOfItsFilter() {
+        val trusted = org.robolectric.Robolectric.buildService(ScreenOverlayService::class.java).create()
+        try {
+            val service = trusted.get()
+            ScreenOverlayService::class.java.getDeclaredMethod("onServiceConnected").apply {
+                isAccessible = true
+                invoke(service)
+            }
+            val trustedOverlay = mock(NightOverlay::class.java)
+            val config = SleepConfig(screen = true)
+            val plan = SleepPlan(true, null)
+            `when`(trustedOverlay.update(config, plan)).thenReturn(true)
+            ScreenOverlayService::class.java.getDeclaredField("overlay").apply {
+                isAccessible = true
+                set(service, trustedOverlay)
+            }
+            SleepSettings.write(context, config)
+            val foreground = org.robolectric.Robolectric
+                .buildService(dev.jaredtweed.quietnight.service.VolumeControlService::class.java)
+                .create().startCommand(0, 1)
+            foreground.destroy()
+            verify(trustedOverlay).update(config, plan)
+            verify(trustedOverlay, never()).close()
+        } finally { trusted.destroy() }
+    }
+
     @Test fun accessibilityServiceRequestsOnlyKeyCapabilityAndNoScreenContentOrGestures() {
         val parser = context.resources.getXml(dev.jaredtweed.quietnight.R.xml.screen_overlay_service)
         parser.use {
@@ -253,6 +282,7 @@ class SleepPlatformTest {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
                 .idleFor(java.time.Duration.ofSeconds(30))
             assertTrue(opacity() in 99..102)
+            verify(windows, never()).updateViewLayout(any(android.view.View::class.java), any(WindowManager.LayoutParams::class.java))
             val before = opacity()
             overlay.update(config.copy(audio = true), plan)
             assertEquals(before, opacity())
@@ -262,7 +292,23 @@ class SleepPlatformTest {
             clearInvocations(windows)
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
                 .idleFor(java.time.Duration.ofHours(1))
+            verify(windows).removeView(view.value)
             verify(windows, never()).updateViewLayout(any(android.view.View::class.java), any(WindowManager.LayoutParams::class.java))
+        } finally { overlay.close() }
+    }
+
+    @Test fun instantApplicationFilterExpiresWithoutAnAlarmCallback() {
+        val start = java.time.Instant.parse("2026-10-27T03:00:00Z")
+        val uptime = android.os.SystemClock.uptimeMillis()
+        val overlay = NightOverlay(context, now = { start.plusMillis(android.os.SystemClock.uptimeMillis() - uptime) })
+        val plan = SleepPlan(true, start.plusSeconds(60), activeSince = start, windowEnd = start.plusSeconds(60))
+        try {
+            assertTrue(overlay.update(SleepConfig(screen = true, mode = ScheduleMode.CUSTOM), plan))
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            looper.idleFor(java.time.Duration.ofSeconds(59))
+            verify(windows, never()).removeView(any(android.view.View::class.java))
+            looper.idleFor(java.time.Duration.ofSeconds(1))
+            verify(windows).removeView(any(android.view.View::class.java))
         } finally { overlay.close() }
     }
 

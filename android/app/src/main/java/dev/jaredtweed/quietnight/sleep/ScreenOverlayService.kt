@@ -124,6 +124,5 @@ class ScreenOverlayService : AccessibilityService() {
             val service = connected ?: return false
             return service.overlay.update(config, plan)
         }
-        fun hide() { connected?.overlay?.close() }
     }
 }

@@ -31,7 +31,7 @@ internal data class ScheduledFilterFade(val start: Instant, val end: Instant, va
             if (!config.screen || config.mode == ScheduleMode.ALWAYS || minutes == 0 || plan?.active != true)
                 return null
             val start = plan.activeSince ?: return null
-            val end = plan.nextChange ?: return null
+            val end = plan.windowEnd ?: plan.nextChange ?: return null
             return ScheduledFilterFade(start, end, minutes * 60_000L)
         }
     }

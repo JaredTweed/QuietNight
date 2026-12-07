@@ -66,9 +66,6 @@ class VolumeControlService : Service() {
         if (Build.VERSION.SDK_INT >= 34) startForeground(802, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(802, n)
         SleepSettings.prefs(this).registerOnSharedPreferenceChangeListener(prefsListener)
-        ContextCompat.registerReceiver(this, volumeReceiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_NOT_EXPORTED)
-        am.registerAudioDeviceCallback(devices, handler)
-        if (Build.VERSION.SDK_INT >= 31 && modeListener != null) am.addOnModeChangedListener({ handler.post(it) }, modeListener)
         ControlLive.running = true
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -89,9 +86,11 @@ class VolumeControlService : Service() {
     }
     private fun applyConfig(): Boolean {
         val config = SleepSettings.read(this)
-        val plan = schedule.plan(config)
-        val screenOn = SleepScheduler.screenRunnable(this, config) && plan.active
+        val plan = if (config.screen) schedule.plan(config) else null
+        val screenOn = SleepScheduler.screenRunnable(this, config) && plan?.active == true
         val audioOn = SleepScheduler.audioRunnable(this, config)
+        val display = config.copy(screen = screenOn)
+        if (ScreenOverlayService.update(display, plan)) overlay.close() else overlay.update(display, plan)
         if (!screenOn && !audioOn) { stopSelf(); return false }
         if (audioOn && audio == null) {
             val a = AudioController(applicationContext)
@@ -109,10 +108,12 @@ class VolumeControlService : Service() {
                 v.index(AudioManager.STREAM_MUSIC) >= v.minAudibleIndex(AudioManager.STREAM_MUSIC))
                 c.applyQuiet(a.attenuationDb.value)
             ControlLive.effect = if (!a.isEffectAvailable) ControlLive.Effect.NONE else if (a.usingPreferredStrategy) ControlLive.Effect.PREFERRED else ControlLive.Effect.FALLBACK
+            ContextCompat.registerReceiver(this, volumeReceiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_NOT_EXPORTED)
+            am.registerAudioDeviceCallback(devices, handler)
+            if (Build.VERSION.SDK_INT >= 31 && modeListener != null)
+                am.addOnModeChangedListener({ handler.post(it) }, modeListener)
         } else if (!audioOn && audio != null) releaseAudio()
         publishAudio()
-        val display = config.copy(screen = screenOn)
-        if (ScreenOverlayService.update(display, plan)) overlay.close() else overlay.update(display, plan)
         val features = screenOn to audioOn
         if (notificationFeatures != features) {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(802,
@@ -122,7 +123,18 @@ class VolumeControlService : Service() {
         return true
     }
     private fun publishAudio() { ControlLive.audioState = coordinator?.uiState() }
-    private fun releaseAudio() { ControlLive.audioState = null; coordinator?.dispose(); coordinator = null; audio?.release(); audio = null; ControlLive.effect = ControlLive.Effect.UNKNOWN }
+    private fun releaseAudio() {
+        val controller = audio ?: return
+        unregisterReceiver(volumeReceiver)
+        am.unregisterAudioDeviceCallback(devices)
+        if (Build.VERSION.SDK_INT >= 31 && modeListener != null) am.removeOnModeChangedListener(modeListener)
+        coordinator?.dispose()
+        coordinator = null
+        controller.release()
+        audio = null
+        ControlLive.audioState = null
+        ControlLive.effect = ControlLive.Effect.UNKNOWN
+    }
     private fun notification(config: SleepConfig = SleepSettings.read(this)): Notification {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 2, Intent(this, VolumeControlService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -140,9 +152,9 @@ class VolumeControlService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         SleepSettings.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
-        runCatching { unregisterReceiver(volumeReceiver) }; am.unregisterAudioDeviceCallback(devices)
-        if (Build.VERSION.SDK_INT >= 31 && modeListener != null) am.removeOnModeChangedListener(modeListener)
-        overlay.close(); ScreenOverlayService.hide(); releaseAudio(); ControlLive.reset()
+        overlay.close()
+        releaseAudio()
+        ControlLive.reset()
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null

@@ -125,18 +125,35 @@ class LiveScreenScheduleTest {
     @Test fun cancelledCallbackCannotConsumeAReplacementTimer() {
         var calls = 0
         val timer = LiveScreenSchedule(context) { calls++ }
-        timer.arm(Instant.now().minusSeconds(1))
-        val future = Instant.now().plusSeconds(3600)
-        timer.arm(future)
+        val now = Instant.now()
+        timer.arm(now.minusSeconds(2))
+        val replacement = now.minusSeconds(1)
+        timer.arm(replacement)
         val listener = ArgumentCaptor.forClass(AlarmManager.OnAlarmListener::class.java)
         verify(manager, times(2)).setExact(anyInt(), anyLong(), anyString(), listener.capture(), any(Handler::class.java))
-        listener.value.onAlarm() // Delivery of the first alarm was already queued at cancellation.
+        val (previous, current) = listener.allValues
+        previous.onAlarm() // Delivery of the first alarm was already queued at cancellation.
         assertEquals(0, calls)
-        timer.arm(future)
+        timer.arm(replacement)
         verify(manager, times(2)).setExact(anyInt(), anyLong(), anyString(), any(AlarmManager.OnAlarmListener::class.java), any(Handler::class.java))
+        current.onAlarm()
+        assertEquals(1, calls)
         timer.close()
+        current.onAlarm()
+        assertEquals(1, calls)
+    }
+
+    @Test fun earlyDeliveryAfterAClockRollbackCanRearmTheSameBoundary() {
+        val boundary = Instant.now().plusSeconds(3600)
+        lateinit var timer: LiveScreenSchedule
+        timer = LiveScreenSchedule(context) { assertTrue(timer.arm(boundary)) }
+        assertTrue(timer.arm(boundary))
+        val listener = ArgumentCaptor.forClass(AlarmManager.OnAlarmListener::class.java)
+        verify(manager).setExact(anyInt(), anyLong(), anyString(), listener.capture(), any(Handler::class.java))
         listener.value.onAlarm()
-        assertEquals(0, calls)
+        verify(manager, times(2)).setExact(anyInt(), eq(boundary.toEpochMilli()), anyString(),
+            any(AlarmManager.OnAlarmListener::class.java), any(Handler::class.java))
+        timer.close()
     }
 
 }

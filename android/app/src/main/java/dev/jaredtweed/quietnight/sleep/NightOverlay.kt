@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import java.time.Duration
 import java.time.Instant
 import kotlin.math.roundToInt
 
@@ -23,8 +24,8 @@ class NightOverlay(
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var filter: View? = null
-    private data class Request(val dim: Int, val warmth: Int, val fade: ScheduledFilterFade?)
-    private data class Appearance(val color: Int, val dimAmount: Float, val windowAlpha: Float)
+    private data class Request(val color: Int, val end: Instant?, val fade: ScheduledFilterFade?)
+    private data class Appearance(val color: Int, val windowAlpha: Float)
     private var requested: Request? = null
     private var applied: Appearance? = null
     private val advance = Runnable { renderFrame() }
@@ -36,7 +37,9 @@ class NightOverlay(
             removeFilter(); return true
         }
         handler.removeCallbacks(advance)
-        requested = Request(config.dim.coerceIn(0, 85), config.warmth.coerceIn(0, 100),
+        val end = if (config.mode != ScheduleMode.ALWAYS && plan?.active == true)
+            plan.windowEnd ?: plan.nextChange else null
+        requested = Request(filterColor(config.dim, config.warmth), end,
             ScheduledFilterFade.from(config, plan))
         // Re-evaluate wall-clock progress on wake/config changes without restarting the fade.
         return renderFrame()
@@ -46,41 +49,30 @@ class NightOverlay(
         val request = requested ?: return false
         if (!canOverlay) { removeFilter(); return false }
         val instant = now()
-        if (request.fade?.finishedWindow(instant) == true) { removeFilter(); return true }
+        if (request.end != null && instant >= request.end) { removeFilter(); return true }
         val progress = (request.fade?.opacityStep(instant) ?: ScheduledFilterFade.STEPS) /
             ScheduledFilterFade.STEPS.toFloat()
-        val finalColor = filterColor(request.dim, request.warmth)
+        val finalColor = request.color
         val appearance = if (systemUi) {
             Appearance((finalColor and 0x00FFFFFF) or
-                ((Color.alpha(finalColor) * progress).roundToInt() shl 24), 0f, 1f)
+                ((Color.alpha(finalColor) * progress).roundToInt() shl 24), 1f)
         } else {
             // A system dim layer can block untrusted touches even when our view cannot.
             // Use one window whose total opacity respects Android's obscuring limit instead.
             val limit = if (Build.VERSION.SDK_INT >= 31)
                 context.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
                 else .8f
-            Appearance(finalColor or 0xFF000000.toInt(), 0f,
+            Appearance(finalColor or 0xFF000000.toInt(),
                 minOf(Color.alpha(finalColor) / 255f, limit, .8f) * progress)
         }
-        if (applied != appearance) {
+        val previous = applied
+        if (previous != appearance) {
             val view = filter ?: View(context).also { filter = it }
-            view.setBackgroundColor(appearance.color)
-            val lp = WindowManager.LayoutParams(-1, -1,
-                if (systemUi) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-                else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    (if (systemUi) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                    else 0), PixelFormat.TRANSLUCENT).apply {
-                gravity = Gravity.TOP or Gravity.START
-                dimAmount = appearance.dimAmount
-                alpha = appearance.windowAlpha
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                if (Build.VERSION.SDK_INT >= 30) setFitInsetsTypes(0)
-                title = "Quiet Night screen filter"
-            }
+            if (previous?.color != appearance.color) view.setBackgroundColor(appearance.color)
             try {
-                if (applied == null) wm.addView(view, lp) else wm.updateViewLayout(view, lp)
+                if (previous == null) wm.addView(view, layout(appearance.windowAlpha))
+                else if (previous.windowAlpha != appearance.windowAlpha)
+                    wm.updateViewLayout(view, layout(appearance.windowAlpha))
                 applied = appearance
             } catch (_: SecurityException) {
                 removeFilter(); return false
@@ -90,8 +82,28 @@ class NightOverlay(
                 removeFilter(); return false
             }
         }
-        request.fade?.nextUpdateDelay(instant)?.let { handler.postDelayed(advance, it) }
+        // A visible filter can expire locally even if Android delays the boundary alarm.
+        val delay = request.fade?.nextUpdateDelay(instant)
+            ?: request.end?.let { Duration.between(instant, it).toMillis().coerceAtLeast(1) }
+        delay?.let { handler.postDelayed(advance, it) }
         return true
+    }
+
+    private fun layout(windowAlpha: Float) = WindowManager.LayoutParams(
+        -1, -1,
+        if (systemUi) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            (if (systemUi) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS else 0),
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        dimAmount = 0f
+        alpha = windowAlpha
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= 30) setFitInsetsTypes(0)
+        title = "Quiet Night screen filter"
     }
 
     private fun removeFilter() {

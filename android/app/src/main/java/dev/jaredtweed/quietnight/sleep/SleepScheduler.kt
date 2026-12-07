@@ -8,6 +8,8 @@ import dev.jaredtweed.quietnight.service.VolumeControlService
 import dev.jaredtweed.quietnight.util.PermissionHelper
 
 object SleepScheduler {
+    private val schedule = SleepPlanCache()
+
     private fun alarm(context: Context) = PendingIntent.getBroadcast(context, 802,
         Intent(context, ScheduleReceiver::class.java).setAction("quietnight.SCHEDULE"),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -40,27 +42,30 @@ object SleepScheduler {
         val config = SleepSettings.read(context)
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = alarm(context)
-        manager.cancel(pi)
-        val plan = SleepSchedule.plan(config)
+        val plan = if (config.screen) schedule.plan(config) else null
         val live = if (config.screen && screenReady(context, config) && ScreenOverlayService.hasLiveSchedule()) {
-            ScreenOverlayService.armSchedule(plan.nextChange)
+            ScreenOverlayService.armSchedule(plan?.nextChange)
         } else {
             ScreenOverlayService.cancelSchedule()
             false
         }
         val screenOn = screenRunnable(context, config)
+        val screenActive = screenOn && plan?.active == true
         val audioOn = audioRunnable(context, config)
+        val boundary = plan?.nextChange
+        val exactScheduled = if (screenOn && !live && boundary != null) {
+            try {
+                // The same PendingIntent replaces any previous alarm.
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, boundary.toEpochMilli(), pi)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
+        } else false
+        if (!exactScheduled) manager.cancel(pi)
         // Apply trusted filtering immediately on wake; service startup is asynchronous.
-        ScreenOverlayService.update(config.copy(screen = screenOn && plan.active), plan)
-        if (!screenOn && !audioOn) {
-            context.stopService(Intent(context, VolumeControlService::class.java))
-            return
-        }
-        if (config.screen && !live && hasTimingPermission(context)) plan.nextChange?.let {
-            try { manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, it.toEpochMilli(), pi) }
-            catch (_: SecurityException) { /* Audio stays independent if timing access was revoked. */ }
-        }
-        if ((screenOn && plan.active) || audioOn) {
+        ScreenOverlayService.update(config.copy(screen = screenActive), plan)
+        if (screenActive || audioOn) {
             try { context.startForegroundService(Intent(context, VolumeControlService::class.java)) }
             catch (_: IllegalStateException) { /* Android refused background start; next foreground open retries. */ }
             catch (_: SecurityException) { /* Permission may have just been revoked. */ }

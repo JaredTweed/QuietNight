@@ -11,14 +11,15 @@ import java.time.Instant
 internal class LiveScreenSchedule(context: Context, private val changed: () -> Unit) {
     private val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     private val handler = Handler(Looper.getMainLooper())
-    private var next: Instant? = null
+    private var pending: BoundaryAlarm? = null
     private var closed = false
     private var failed = false
-    private val listener = AlarmManager.OnAlarmListener {
-        val boundary = next
-        // An old callback may already be queued when a schedule is replaced or cancelled.
-        if (!closed && boundary != null && Instant.now().toEpochMilli() >= boundary.toEpochMilli()) {
-            next = null
+    private inner class BoundaryAlarm(val at: Instant) : AlarmManager.OnAlarmListener {
+        override fun onAlarm() {
+            // Android can already have queued delivery when we replace or cancel an alarm.
+            if (pending !== this) return
+            pending = null
+            // Recalculate from the wall clock, including early delivery after a clock rollback.
             changed()
         }
     }
@@ -30,13 +31,14 @@ internal class LiveScreenSchedule(context: Context, private val changed: () -> U
 
     fun arm(boundary: Instant?): Boolean {
         if (!available) return false
-        if (next == boundary) return true
+        if (pending?.at == boundary) return true
         cancel()
         if (boundary == null) return true
+        val alarm = BoundaryAlarm(boundary)
         return try {
             manager.setExact(AlarmManager.RTC_WAKEUP, boundary.toEpochMilli(),
-                "Quiet Night screen schedule", listener, handler)
-            next = boundary
+                "Quiet Night screen schedule", alarm, handler)
+            pending = alarm
             true
         } catch (_: SecurityException) {
             failed = true
@@ -45,8 +47,9 @@ internal class LiveScreenSchedule(context: Context, private val changed: () -> U
     }
 
     fun cancel() {
-        next = null
-        manager.cancel(listener)
+        val alarm = pending ?: return
+        pending = null
+        manager.cancel(alarm)
         // Let AlarmManager's queued wrapper finish so it can acknowledge delivery and
         // release its wake lock. The listener above makes stale delivery harmless.
     }
