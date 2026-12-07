@@ -1,0 +1,1 @@
+Consistent Material styling for screens, menus, dialogs, and licenses. Custom schedules use a Material time picker, and location fields show errors inline. Quiet steps verify attenuation before restoring an audible headset volume. Scheduled filters handle delayed and stale alarms more reliably.

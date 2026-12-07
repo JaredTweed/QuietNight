@@ -11,8 +11,8 @@ android {
         applicationId = "dev.jaredtweed.quietnight"
         minSdk = 28
         targetSdk = 36
-        versionCode = 56
-        versionName = "2.2.1"
+        versionCode = 57
+        versionName = "2.3.0"
     }
     flavorDimensions += "distribution"
     productFlavors { create("fdroid") { dimension = "distribution" } }

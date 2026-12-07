@@ -1,5 +1,12 @@
 # Quiet Night
 
+## 2.3.0 (version code 57) — 2026-12-07
+
+- Apply the same Material styling and wallpaper colors to the home screen, menus, dialogs, and license notices.
+- Use a Material time picker for custom schedules and show coordinate validation beside the affected field.
+- Verify audio attenuation before restoring an audible hardware volume step and recover from rejected gain writes using the available audio effect.
+- Make scheduled filters expire even when a boundary alarm is delayed while the device is awake. Avoid stale alarm callbacks and keep audio listeners scoped to Quiet steps.
+
 ## 2.2.1 (version code 56) — 2026-11-15
 
 - Fix ordinary-overlay filtering blocking app taps on Android 17: use a single translucent window instead of a system dim layer.
