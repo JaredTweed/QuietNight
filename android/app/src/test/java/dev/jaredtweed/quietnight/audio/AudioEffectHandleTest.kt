@@ -11,6 +11,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class AudioEffectHandleTest {
+    @Test fun configuresGainBeforeEnablingAndRejectsWritesAfterControlIsLost() {
+        val effect = mock(AudioEffect::class.java)
+        `when`(effect.setEnabled(true)).thenReturn(AudioEffect.SUCCESS)
+        val handle = AudioEffectHandle<AudioEffect>("test")
+        assertTrue(handle.initialize({ effect }, { it.getId() }))
+        val order = inOrder(effect)
+        order.verify(effect).getId()
+        order.verify(effect).setEnabled(true)
+        assertFalse(handle.apply { error("Cannot write without control") })
+        handle.release()
+    }
+
     @Test fun configurationFailureReleasesTheConstructedNativeEffect() {
         val effect = mock(AudioEffect::class.java)
         val handle = AudioEffectHandle<AudioEffect>("test")

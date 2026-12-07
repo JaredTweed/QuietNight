@@ -28,6 +28,7 @@ class BluetoothFloorTest {
     private lateinit var audio: AudioController
     private lateinit var volume: StreamVolumeController
     private lateinit var coordinator: FullRangeCoordinator
+    private var acceptsGain = true
     private var index = 1
     // Record gain at the moment of each hardware write, so ordering is observable.
     private val writes = mutableListOf<Pair<Int, Float>>()
@@ -48,7 +49,14 @@ class BluetoothFloorTest {
         `when`(am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)).thenReturn(emptyArray())
         if (Build.VERSION.SDK_INT >= 33)
             `when`(am.getAudioDevicesForAttributes(any(AudioAttributes::class.java))).thenReturn(emptyList())
-        audio = AudioController(context)
+        audio = AudioController(context, listOf({
+            object : AudioEffectStrategy {
+                override fun initialize(gainDb: Float) = acceptsGain
+                override fun setAttenuation(dB: Float) = acceptsGain
+                override fun release() = Unit
+            }
+        }))
+        assertTrue(audio.initialize())
         doAnswer {
             index = it.getArgument(1)
             writes.add(index to audio.attenuationDb.value)
@@ -339,6 +347,40 @@ class BluetoothFloorTest {
         coordinator.applyQuiet(-20f)
         assertEquals(listOf(2 to -20f), writes)
         assertTrue(coordinator.zoneQuiet)
+    }
+
+    @Test fun failedGainWriteDoesNotRestoreAudibilityAfterVolumeDown() {
+        calibratedQuiet()
+        acceptsGain = false
+        index = 1
+        coordinator.onExternalVolumeChange(AudioManager.STREAM_MUSIC, 2, 1)
+        assertTrue(writes.isEmpty())
+        assertEquals(1, index)
+        assertFalse(coordinator.uiState().zoneQuiet)
+        assertEquals(0f, coordinator.uiState().quietDb)
+    }
+
+    @Test fun failedGainWriteDoesNotRaiseCalibratedHardwareOnUnmute() {
+        calibratedQuiet()
+        acceptsGain = false
+        index = 1
+        coordinator.onExternalVolumeChange(AudioManager.STREAM_MUSIC, 0, 1)
+        assertTrue(writes.isEmpty())
+        assertEquals(1, index)
+        assertFalse(audio.isEffectAvailable)
+    }
+
+    @Test fun aRouteChangeRecoversRequestedQuietGainWithoutRaisingHardware() {
+        acceptsGain = false
+        index = 0
+        coordinator.onExternalVolumeChange(AudioManager.STREAM_MUSIC, 1, 0)
+        assertFalse(coordinator.uiState().zoneQuiet)
+        acceptsGain = true
+        coordinator.onRouteChanged()
+        assertTrue(coordinator.uiState().zoneQuiet)
+        assertEquals(-5f, coordinator.uiState().quietDb)
+        assertTrue(writes.isEmpty())
+        assertEquals(0, index)
     }
 
     @Test fun speakerEntryFromMuteRetainsUpstreamLowerOnlyBehavior() {

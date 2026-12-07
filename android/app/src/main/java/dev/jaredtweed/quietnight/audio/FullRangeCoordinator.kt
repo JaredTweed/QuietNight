@@ -199,10 +199,11 @@ class FullRangeCoordinator(
         val idx = streamVol.index(stream)
         val max = streamVol.maxIndex(stream)
         val percent = if (max > 0) (idx * 100) / max else 0
+        val quiet = zoneQuiet && audioController.isEffectAvailable
         return UiState(
             muted = isMuted,
-            zoneQuiet = zoneQuiet,
-            quietDb = audioController.attenuationDb.value,
+            zoneQuiet = quiet,
+            quietDb = if (quiet) audioController.attenuationDb.value else 0f,
             upperPos = currentUpperPos(stream, idx),
             upperCount = upperPositionCount(),
             percent = percent,
@@ -250,26 +251,21 @@ class FullRangeCoordinator(
     }
 
     /**
-     * The output route changed (speaker toggle, Bluetooth connect, wired plug). Media needs
-     * no help here — policy moves music-strategy effects with the music output on its own,
-     * which is why media attenuation always survived route changes. Call audio gets no such
-     * courtesy, so while in a call every route change must re-place the effect chain onto
-     * whichever output now carries the voice. Called by the service's AudioDeviceCallback.
+     * Media effects follow the music output. A new route also offers a chance to recover
+     * an unavailable effect. Calls still need reattachment on each route change.
      */
     fun onRouteChanged() {
-        if (!streamVol.inCall()) return
+        if (!streamVol.inCall() && audioController.isEffectAvailable) return
         reattachNow("route-change")
-        scheduleSettleReattach()
+        if (streamVol.inCall()) scheduleSettleReattach()
     }
 
-    // ── Reattach plumbing: one immediate pass, one settle pass, and a retry ladder for
-    //    transient init failures (a busy HAL during call setup must not strand the app on
-    //    the OEM-dependent LoudnessEnhancer fallback for the rest of the call). ──
+    // Retry transient attach failures without replacing a working fallback on a timer.
     private val handler = Handler(Looper.getMainLooper())
     private var retriesLeft = MAX_REATTACH_RETRIES
     private val settleReattach = Runnable { reattachNow("settle") }
     private val retryReattach = Runnable {
-        if (!audioController.usingPreferredStrategy) reattachNow("retry")
+        if (!audioController.isEffectAvailable) reattachNow("retry")
     }
 
     /** Drops every pending re-attach pass. Called when the control stops (1.7.1). */
@@ -286,12 +282,12 @@ class FullRangeCoordinator(
     private fun reattachNow(reason: String) {
         Log.i(tag, "Reattach($reason)")
         audioController.reattach()
-        if (audioController.usingPreferredStrategy) {
+        if (audioController.isEffectAvailable) {
             retriesLeft = MAX_REATTACH_RETRIES
             handler.removeCallbacks(retryReattach)
         } else if (retriesLeft > 0) {
             retriesLeft--
-            Log.w(tag, "Reattach($reason) landed on fallback — retrying ($retriesLeft left)")
+            Log.w(tag, "Reattach($reason) found no usable effect, retrying ($retriesLeft left)")
             handler.removeCallbacks(retryReattach)
             handler.postDelayed(retryReattach, REATTACH_RETRY_MS)
         }
@@ -421,7 +417,10 @@ class FullRangeCoordinator(
         if (raiseToCalibratedFloor) {
             // Entering from a headset's silent nonzero index must raise hardware to its
             // calibrated audible floor. Apply attenuation first to avoid a loud burst.
-            audioController.setAttenuation(stepDb, AudioController.GainSource.QUIET_STEP)
+            if (!audioController.setAttenuation(stepDb, AudioController.GainSource.QUIET_STEP)) {
+                notifyUi()
+                return
+            }
             streamVol.setIndex(media, floor)
         } else {
             streamVol.lowerTo(media, floor)
@@ -433,8 +432,10 @@ class FullRangeCoordinator(
             val voice = AudioManager.STREAM_VOICE_CALL
             streamVol.lowerTo(voice, streamVol.minAudibleIndex(voice))
         }
-        if (!raiseToCalibratedFloor) {
-            audioController.setAttenuation(stepDb, AudioController.GainSource.QUIET_STEP)
+        if (!raiseToCalibratedFloor &&
+            !audioController.setAttenuation(stepDb, AudioController.GainSource.QUIET_STEP)) {
+            notifyUi()
+            return
         }
         zoneQuiet = true
         quietHardwareAnchor = streamVol.index(media)
@@ -540,9 +541,10 @@ class FullRangeCoordinator(
             val steps = (floor - observed).coerceAtLeast(1)
             val next = QuietVolumeSteps.fall(current, steps, floor)
             // Attenuate before restoring a headset's audible hardware floor.
-            audioController.setAttenuation(next.gainDb, AudioController.GainSource.SYSTEM)
-            if (next.hardwareIndex == 0) streamVol.muteMedia() else streamVol.setIndex(stream, next.hardwareIndex)
-            quietHardwareAnchor = next.hardwareIndex
+            val applied = audioController.setAttenuation(next.gainDb, AudioController.GainSource.SYSTEM)
+            if (next.hardwareIndex == 0) streamVol.muteMedia()
+            else if (applied) streamVol.setIndex(stream, next.hardwareIndex)
+            quietHardwareAnchor = streamVol.index(stream)
             zoneQuiet = true
             notifyUi()
             return
@@ -552,7 +554,7 @@ class FullRangeCoordinator(
             // Let the normal step reconciler recover calibrated audibility and count
             // any additional up presses; never restore an old, potentially loud index.
         }
-        if (!inQuietZone()) {
+        if (!inQuietZone() || !audioController.isEffectAvailable) {
             maybeFlashUpper(stream, from, to)
             notifyUi()
             return
@@ -574,10 +576,11 @@ class FullRangeCoordinator(
             // Lower coarse hardware first, then ease gain. Surplus presses survive the seam.
             // Raising is only needed to recover a calibrated headset from its silent indices.
             if (next.hardwareIndex < observed) streamVol.lowerTo(stream, next.hardwareIndex)
-            else if (next.hardwareIndex > observed) streamVol.setIndex(stream, next.hardwareIndex)
-            audioController.setAttenuation(next.gainDb, AudioController.GainSource.SYSTEM)
-            quietHardwareAnchor = next.hardwareIndex
-            zoneQuiet = next.quiet
+            if (audioController.setAttenuation(next.gainDb, AudioController.GainSource.SYSTEM)) {
+                if (next.hardwareIndex > observed) streamVol.setIndex(stream, next.hardwareIndex)
+                zoneQuiet = next.quiet
+            }
+            quietHardwareAnchor = streamVol.index(stream)
         }
         notifyUi()
     }

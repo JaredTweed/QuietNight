@@ -17,6 +17,7 @@ class AudioController internal constructor(
     private val context = context.applicationContext
     private val tag = "QuietNight:AudioCtrl"
     @Volatile private var strategy: AudioEffectStrategy? = null
+    private var strategyIndex = -1
     private var released = false
     val lockedFloorDb = 0f
 
@@ -27,39 +28,41 @@ class AudioController internal constructor(
     private val _attenuationDb = MutableStateFlow(Prefs.getAttenuation(this.context))
     val attenuationDb: StateFlow<Float> = _attenuationDb.asStateFlow()
 
-    @Volatile var isEffectAvailable = false
-        private set
+    val isEffectAvailable: Boolean get() = strategy != null
     var onEffectState: ((available: Boolean, preferred: Boolean) -> Unit)? = null
     val usingPreferredStrategy: Boolean
-        get() = isEffectAvailable && strategy is DynamicsProcessingStrategy
+        get() = strategy is DynamicsProcessingStrategy
 
     /** Idempotent initialization. A failed candidate is released before trying the fallback. */
     @Synchronized
     fun initialize(): Boolean {
         if (released) return false
         if (isEffectAvailable) return true
-        releaseStrategy()
-        val gain = if (proProvider()) _attenuationDb.value else _attenuationDb.value.coerceAtLeast(lockedFloorDb)
-        for (create in strategyFactories) {
+        val keepLevel = proProvider()
+        val gain = if (keepLevel) _attenuationDb.value else _attenuationDb.value.coerceAtLeast(lockedFloorDb)
+        attach(gain)
+        if (isEffectAvailable) remember(gain, keepLevel)
+        onEffectState?.invoke(isEffectAvailable, usingPreferredStrategy)
+        return isEffectAvailable
+    }
+
+    private fun attach(gain: Float, startIndex: Int = 0): Boolean {
+        for (index in startIndex until strategyFactories.size) {
             var candidate: AudioEffectStrategy? = null
             val initialized = try {
-                candidate = create()
-                candidate.initialize() && candidate.setAttenuation(gain)
+                candidate = strategyFactories[index]()
+                candidate.initialize(gain)
             } catch (failure: RuntimeException) {
                 Log.w(tag, "Audio effect initialization failed", failure)
                 false
             }
             if (initialized) {
                 strategy = candidate
-                _attenuationDb.value = gain
-                if (proProvider()) Prefs.setAttenuation(context, gain)
-                isEffectAvailable = true
-                onEffectState?.invoke(true, usingPreferredStrategy)
+                strategyIndex = index
                 return true
             }
             candidate?.let { releaseSafely(it) }
         }
-        onEffectState?.invoke(false, false)
         return false
     }
 
@@ -67,26 +70,31 @@ class AudioController internal constructor(
 
     /** Invalid requests and calls after release cannot alter the effect or saved level. */
     @Synchronized
-    fun setAttenuation(dB: Float, source: GainSource = GainSource.SYSTEM) {
-        if (released || !dB.isFinite()) return
+    fun setAttenuation(dB: Float, source: GainSource = GainSource.SYSTEM): Boolean {
+        if (released || !dB.isFinite()) return false
         val requested = dB.coerceIn(Prefs.ATTENUATION_MIN, Prefs.ATTENUATION_MAX)
-        val clamped = if (proProvider()) requested else requested.coerceAtLeast(lockedFloorDb)
+        val keepLevel = proProvider()
+        val clamped = if (keepLevel) requested else requested.coerceAtLeast(lockedFloorDb)
         val current = strategy
-        if (current != null) {
-            val available = try { current.setAttenuation(clamped) }
+        val wasPreferred = usingPreferredStrategy
+        val applied = if (current == null) attach(clamped) else {
+            val accepted = try { current.setAttenuation(clamped) }
             catch (failure: RuntimeException) {
                 Log.w(tag, "Audio effect update failed", failure)
                 false
             }
-            if (available != isEffectAvailable) {
-                isEffectAvailable = available
-                onEffectState?.invoke(available, usingPreferredStrategy)
+            if (accepted) true else {
+                val fallbackIndex = strategyIndex + 1
+                releaseStrategy()
+                attach(clamped, fallbackIndex)
             }
         }
         // Keep the desired gain when the audio server fails so reattach can restore it.
-        _attenuationDb.value = clamped
-        if (proProvider()) Prefs.setAttenuation(context, clamped)
-        Log.d(tag, "Attenuation set to ${clamped}dB (source=$source)")
+        remember(clamped, keepLevel)
+        if ((current != null) != applied || wasPreferred != usingPreferredStrategy)
+            onEffectState?.invoke(applied, usingPreferredStrategy)
+        Log.d(tag, "Requested gain ${clamped}dB (source=$source, applied=$applied)")
+        return applied
     }
 
     fun mute() = setAttenuation(Prefs.ATTENUATION_MIN, GainSource.MUTE)
@@ -112,8 +120,13 @@ class AudioController internal constructor(
     private fun releaseStrategy() {
         val current = strategy
         strategy = null
-        isEffectAvailable = false
+        strategyIndex = -1
         current?.let { releaseSafely(it) }
+    }
+
+    private fun remember(gain: Float, keepLevel: Boolean) {
+        _attenuationDb.value = gain
+        if (keepLevel) Prefs.setAttenuation(context, gain)
     }
 
     private fun releaseSafely(effect: AudioEffectStrategy) {

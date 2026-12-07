@@ -293,8 +293,7 @@ class MainActivity : AppCompatActivity() {
         if (config.audio) {
             val sound = card("Sound")
             val active = ControlLive.audioState != null
-            val gain = if (Prefs.isLevelInQuietZone(this)) (-Prefs.getAttenuation(this)).coerceIn(0f, 30f) else 0f
-            quietIndicator = QuietLevelIndicator(this).apply { setLevel(gain, active) }
+            quietIndicator = QuietLevelIndicator(this)
             sound.add(quietIndicator!!, 10)
             quietHint = text("", 12f, NightColors.secondary)
             sound.add(quietHint!!, 2)
@@ -342,8 +341,8 @@ class MainActivity : AppCompatActivity() {
             SleepScheduler.screenReady(this, config) && SleepScheduler.timingReady(this, config), plan.active)
         styleAction(audioAction, "Quiet steps", "quiet steps", config.audio, true, ControlLive.audioState != null)
         if (config.audio && ControlLive.audioState == null) audioAction?.text = "Starting quiet steps"
-        val gain = if (Prefs.isLevelInQuietZone(this)) (-Prefs.getAttenuation(this)).coerceIn(0f, 30f) else 0f
-        quietIndicator?.setLevel(gain, config.audio && ControlLive.audioState != null, ControlLive.audioState)
+        val audioState = ControlLive.audioState
+        quietIndicator?.setLevel(-(audioState?.quietDb ?: 0f), config.audio && audioState != null, audioState)
         val hint = when {
             !config.audio -> ""
             !ControlLive.running -> "Starting…"

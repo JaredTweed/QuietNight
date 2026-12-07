@@ -27,6 +27,7 @@ internal class AudioEffectHandle<E : AudioEffect>(private val tag: String) {
     fun apply(change: (E) -> Unit): Boolean {
         val current = effect ?: return false
         return try {
+            check(current.hasControl() && current.enabled) { "Effect is no longer active under our control" }
             change(current)
             true
         } catch (failure: RuntimeException) {

@@ -101,6 +101,7 @@ class VolumeControlService : Service() {
             a.onEffectState = { available, preferred ->
                 ControlLive.effect = if (!available) ControlLive.Effect.NONE else if (preferred)
                     ControlLive.Effect.PREFERRED else ControlLive.Effect.FALLBACK
+                publishAudio()
             }
             a.initialize(); c.syncZoneToAppliedGain(); c.refreshCurve()
             // A scheduled start must not unmute media or raise a headset's silent step.

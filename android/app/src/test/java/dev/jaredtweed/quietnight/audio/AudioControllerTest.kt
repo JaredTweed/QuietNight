@@ -21,7 +21,11 @@ class AudioControllerTest {
         var accepted = true
         var failRelease = false
         val gains = mutableListOf<Float>()
-        override fun initialize(): Boolean { initializes++; return available }
+        override fun initialize(gainDb: Float): Boolean {
+            initializes++
+            gains += gainDb
+            return available && accepted
+        }
         override fun setAttenuation(dB: Float): Boolean { gains += dB; return accepted }
         override fun release() { releases++; if (failRelease) error("Audio server died") }
     }
@@ -64,6 +68,21 @@ class AudioControllerTest {
         assertTrue(controller.isEffectAvailable)
         assertEquals(listOf(-20f), second.gains)
         assertEquals(-20f, Prefs.getAttenuation(context))
+        controller.release()
+    }
+
+    @Test fun failedLiveWriteActivatesFallbackAtTheRequestedGain() {
+        Prefs.setAttenuation(context, -15f)
+        val first = Effect()
+        val fallback = Effect()
+        val controller = AudioController(context, listOf({ first }, { fallback }))
+        assertTrue(controller.initialize())
+        assertEquals(listOf(-15f), first.gains)
+        first.accepted = false
+        assertTrue(controller.setAttenuation(-25f))
+        assertEquals(1, first.releases)
+        assertEquals(listOf(-25f), fallback.gains)
+        assertTrue(controller.isEffectAvailable)
         controller.release()
     }
 
