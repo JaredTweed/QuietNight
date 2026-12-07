@@ -70,7 +70,7 @@ The inherited source history starts on 2026-06-26, while this fork's development
 * [x] F-Droid Server 2.4.5 metadata rewrite and lint passed locally.
 * [x] A clean checkout of the exact public source commit passed `fdroid build --stop --test --scan-binary --refresh-scanner --no-tarball dev.jaredtweed.quietnight:57`: **one build succeeded**, with source and APK scanners enabled and no bypasses.
 * [x] All 166 app regression tests passed. The [exact-source Android CI](https://github.com/JaredTweed/QuietNight/actions/runs/47850794275) and [tagged release build](https://github.com/JaredTweed/QuietNight/actions/runs/47850794049) passed. App lint has no errors; 79 warnings are disclosed in the verification notes.
-* [x] Locally verified the original developer signature against the independent F-Droid rebuild. The [GitLab pipeline](https://gitlab.com/JaredTweed/fdroiddata/-/pipelines/3164946618) tracks the submission checks for version 2.3.0.
+* [x] Locally verified the original developer signature against the independent F-Droid rebuild. All nine [GitLab submission checks](https://gitlab.com/JaredTweed/fdroiddata/-/pipelines/3164946618) passed for version 2.3.0, including the independent rebuild and reference APK signature verification.
 * [ ] F-Droid maintainer review and CI-produced APK/device review remain pending.
 
 ### APK report notes

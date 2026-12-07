@@ -28,6 +28,6 @@ The local run reported one successful build and confirmed that the published ref
 
 ## Submission review
 
-The [open merge request !54381](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/54381) points to the new release and its screenshots. The [GitLab pipeline](https://gitlab.com/JaredTweed/fdroiddata/-/pipelines/3164946618) tracks F-Droid's independent checks for the updated recipe. Maintainer review and inclusion approval remain pending.
+The [open merge request !54381](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/54381) points to the new release and its screenshots. The [GitLab pipeline](https://gitlab.com/JaredTweed/fdroiddata/-/pipelines/3164946618) passed all nine F-Droid checks for the updated recipe, including verification of the developer-signed reference APK. Maintainer review and inclusion approval remain pending.
 
 The earlier [2.2.1 verification record](https://github.com/JaredTweed/QuietNight/blob/46d59b976d6d159231108637106be05f9548ccf8/fdroid/VERIFICATION.md) documents the original overlay touch-through fix.
