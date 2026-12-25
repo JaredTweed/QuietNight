@@ -40,6 +40,7 @@ def main():
     manifest = ET.parse(ROOT / 'android/app/src/main/AndroidManifest.xml')
     key = '{http://schemas.android.com/apk/res/android}name'
     permissions = {p.get(key) for p in manifest.findall('uses-permission')}
+    assert 'android.permission.WRITE_SETTINGS' not in permissions, 'Overlay dimming does not need system settings access'
     assert not permissions.intersection({
         'android.permission.INTERNET', 'android.permission.RECORD_AUDIO',
         'com.android.vending.BILLING', 'com.google.android.gms.permission.AD_ID',

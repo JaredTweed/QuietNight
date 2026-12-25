@@ -60,7 +60,9 @@ class MainActivity : NightActivity() {
     private val timingPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         SleepScheduler.reconcile(this); render()
     }
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) SleepScheduler.reconcile(this, refreshNotification = true)
+    }
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (it.values.any { granted -> granted }) locate() else toast("You can enter a location manually instead")
     }
@@ -167,10 +169,8 @@ class MainActivity : NightActivity() {
                 overlayPermission.launch(PermissionHelper.overlayPermissionIntent(this))
             }, 4)
         }
-        if (LegacyBrightnessRecovery.pending(this)) {
-            light.add(button("Restore previous brightness") {
-                timingPermission.launch(LegacyBrightnessRecovery.permissionIntent(this))
-            }, 6)
+        if (config.screen && !SleepScheduler.screenRunnable(this, config)) {
+            light.add(button("Turn off filter") { persist(true) { it.copy(screen = false) } }, 6)
         }
 
         val schedule = card(root, "Screen schedule")
@@ -312,14 +312,19 @@ class MainActivity : NightActivity() {
             active -> "$name on"
             else -> "$name scheduled"
         }
-        action.contentDescription = "Turn $feature ${if (on) "off" else "on"}"
+        action.contentDescription = if (on && !ready) "Set up $feature" else "Turn $feature ${if (on) "off" else "on"}"
         val fg = when { !on -> colors.text; live -> colors.onPrimary; else -> colors.secondaryAccent }
         action.setTextColor(fg)
         action.iconTint = ColorStateList.valueOf(fg)
         action.backgroundTintList = ColorStateList.valueOf(if (live) colors.primary else colors.surface)
     }
     private fun toggleScreen() {
-        val on = !SleepSettings.read(this).screen
+        val config = SleepSettings.read(this)
+        if (config.screen && !SleepScheduler.screenRunnable(this, config)) {
+            requestScreenAccess()
+            return
+        }
+        val on = !config.screen
         persist(true) { it.copy(screen = on) }
         if (on) { requestScreenAccess(); requestNotifications() }
     }
@@ -454,24 +459,48 @@ class MainActivity : NightActivity() {
             }
             // Ask the platform for a current fix; a day-old cached fix can be less accurate
             // than the time-zone estimate after travel.
-            val provider = providers.firstOrNull { it == LocationManager.NETWORK_PROVIDER } ?: providers.firstOrNull { it == LocationManager.GPS_PROVIDER }
-            if (provider == null) { toast("Turn on location, or enter coordinates manually"); return }
-            val cancellation = CancellationSignal(); locationRequest = cancellation
+            val candidates = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+                .filter { it in providers }
+            if (candidates.isEmpty()) { toast("Turn on location, or enter coordinates manually"); return }
             toast("Finding your location…")
-            LocationManagerCompat.getCurrentLocation(manager, provider, cancellation, ContextCompat.getMainExecutor(this)) { location ->
-                // A cancelled/replaced lookup must not overwrite a later manual location.
-                if (locationRequest !== cancellation || isDestroyed) return@getCurrentLocation
-                cancelLocationRequest()
-                if (location == null) toast("Location unavailable; you can enter it manually")
-                else persist(true) { it.copy(latitude = location.latitude, longitude = location.longitude, sunLocationSource = SunLocationSource.SAVED_LOCATION) }
-            }
-            // Some providers answer synchronously from cache.
-            if (locationRequest === cancellation) {
-                locationTimeout = Runnable { cancelLocationRequest() }.also { handler.postDelayed(it, 30_000) }
-            }
+            requestFix(manager, candidates)
         } catch (_: SecurityException) {
-            cancelLocationRequest()
             toast("Location access was not granted")
+        }
+    }
+
+    private fun requestFix(manager: LocationManager, candidates: List<String>, budget: Long = 30_000L) {
+        val timeout = if (candidates.size > 1) 8_000L else budget
+        val cancellation = CancellationSignal()
+        locationRequest = cancellation
+        fun retry() {
+            if (locationRequest !== cancellation || isDestroyed) return
+            cancelLocationRequest()
+            if (candidates.size > 1) requestFix(manager, candidates.drop(1), budget - timeout)
+            else toast("Location unavailable; you can enter it manually")
+        }
+        // Give GPS most of the 30-second budget when the network provider is silent.
+        locationTimeout = Runnable { retry() }.also { handler.postDelayed(it, timeout) }
+        try {
+            LocationManagerCompat.getCurrentLocation(manager, candidates.first(), cancellation,
+                ContextCompat.getMainExecutor(this)) { location ->
+                if (locationRequest !== cancellation || isDestroyed) return@getCurrentLocation
+                if (location == null) {
+                    retry()
+                    return@getCurrentLocation
+                }
+                cancelLocationRequest()
+                persist(true) { it.copy(latitude = location.latitude, longitude = location.longitude,
+                    sunLocationSource = SunLocationSource.SAVED_LOCATION) }
+            }
+        } catch (_: IllegalArgumentException) {
+            // The provider may have disappeared after the enabled-provider check.
+            retry()
+        } catch (_: SecurityException) {
+            if (locationRequest === cancellation) {
+                cancelLocationRequest()
+                toast("Location access was not granted")
+            }
         }
     }
     private fun locationDialog() {

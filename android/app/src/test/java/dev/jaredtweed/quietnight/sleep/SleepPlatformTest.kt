@@ -24,6 +24,7 @@ class SleepPlatformTest {
     private lateinit var context: Context
     private lateinit var alarms: AlarmManager
     private lateinit var windows: WindowManager
+    private var lastAction: String? = null
     private var starts = 0
     private var stops = 0
     @Before fun setup() {
@@ -38,7 +39,7 @@ class SleepPlatformTest {
                 Context.WINDOW_SERVICE -> windows
                 else -> super.getSystemService(name)
             }
-            override fun startForegroundService(intent: Intent): ComponentName? { starts++; return intent.component }
+            override fun startForegroundService(intent: Intent): ComponentName? { lastAction = intent.action; starts++; return intent.component }
             override fun stopService(intent: Intent): Boolean { stops++; return true }
         }
         SleepSettings.prefs(context).edit().clear().commit()
@@ -371,4 +372,14 @@ class SleepPlatformTest {
         overlay.close()
     }
 
+
+    @Test fun notificationGrantRefreshesOnlyAnActiveSession() {
+        SleepScheduler.reconcile(context, refreshNotification = true)
+        assertEquals(0, starts)
+        SleepSettings.write(context, SleepConfig(audio = true))
+        SleepScheduler.reconcile(context, refreshNotification = true)
+        assertEquals(dev.jaredtweed.quietnight.service.VolumeControlService.ACTION_REFRESH_NOTIFICATION, lastAction)
+        SleepScheduler.reconcile(context)
+        assertNull(lastAction)
+    }
 }

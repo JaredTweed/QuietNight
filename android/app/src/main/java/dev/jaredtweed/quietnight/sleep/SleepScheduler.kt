@@ -37,8 +37,7 @@ object SleepScheduler {
     fun ready(context: Context, config: SleepConfig = SleepSettings.read(context)): Boolean =
         anyEnabled(config) && screenReady(context, config) && timingReady(context, config)
 
-    fun reconcile(context: Context) {
-        LegacyBrightnessRecovery.restore(context)
+    fun reconcile(context: Context, refreshNotification: Boolean = false) {
         val config = SleepSettings.read(context)
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = alarm(context)
@@ -66,7 +65,11 @@ object SleepScheduler {
         // Apply trusted filtering immediately on wake; service startup is asynchronous.
         ScreenOverlayService.update(config.copy(screen = screenActive), plan)
         if (screenActive || audioOn) {
-            try { context.startForegroundService(Intent(context, VolumeControlService::class.java)) }
+            try {
+                val intent = Intent(context, VolumeControlService::class.java)
+                if (refreshNotification) intent.action = VolumeControlService.ACTION_REFRESH_NOTIFICATION
+                context.startForegroundService(intent)
+            }
             catch (_: IllegalStateException) { /* Android refused background start; next foreground open retries. */ }
             catch (_: SecurityException) { /* Permission may have just been revoked. */ }
         } else {

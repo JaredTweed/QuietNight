@@ -76,9 +76,9 @@ adb install -r android/app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk
 
 Release builds use `:app:assembleFdroidRelease`. The [signed production APK](https://github.com/JaredTweed/QuietNight/releases/latest) is verified against an independent F-Droid rebuild. See the [maintainer signing procedure](fdroid/SIGNING.md) for future reproducible releases. The retained `fdroid` build flavor contains only open-source runtime dependencies.
 
-Upgrades retain **Modify system settings** solely to restore a pending brightness transaction from an older version. New installs never request this access, and overlay dimming never creates or applies a brightness transaction. Manual brightness changes take precedence over legacy recovery.
+Quiet Night does not request Modify system settings. All tagged Quiet Night releases use an overlay for dimming.
 
-Regression tests cover legacy brightness recovery, full-range held-key mute/unmute sequences, trusted overlay composition, rendered home/schedule screens, the existing Bluetooth fixes, capped calibration, the uncalibrated fast path, volume-down and mute behavior, overnight and daytime schedules, DST, solar date wrapping, polar-day fallback, permission gating, alarm scheduling, and the touch-through overlay’s window configuration. CI builds debug and optimized release APKs, runs lint, and executes the regression suite.
+Regression tests cover schedule handle gestures, full-range held-key mute/unmute sequences, trusted overlay composition, rendered home/schedule screens, the existing Bluetooth fixes, capped calibration, the uncalibrated fast path, volume-down and mute behavior, overnight and daytime schedules, DST, solar date wrapping, polar-day fallback, permission gating, alarm scheduling, and the touch-through overlay’s window configuration. CI builds debug and optimized release APKs, runs lint, and executes the regression suite.
 
 ## Credits and license
 

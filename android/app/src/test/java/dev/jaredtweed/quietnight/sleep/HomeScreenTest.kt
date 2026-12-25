@@ -346,4 +346,41 @@ class HomeScreenTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+
+    @Test fun setupReopensPermissionHelpAndKeepsAnExplicitOffButton() {
+        ShadowSettings.setCanDrawOverlays(false)
+        SleepSettings.write(RuntimeEnvironment.getApplication(), SleepConfig(screen = true))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val controls = views(activity.window.decorView)
+            controls.filterIsInstance<ExtendedFloatingActionButton>().single {
+                it.contentDescription == "Set up screen filter"
+            }.performClick()
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            assertTrue(dialog.isShowing)
+            assertTrue(SleepSettings.read(activity).screen)
+            dialog.dismiss()
+            controls.filterIsInstance<Button>().single { it.text == "Turn off filter" }.performClick()
+            assertFalse(SleepSettings.read(activity).screen)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun onlyHandleDragsChangeTheDial() {
+        val dial = SleepWindowDial(RuntimeEnvironment.getApplication())
+        val d = dial.resources.displayMetrics.density
+        val size = (300 * d).toInt()
+        dial.layout(0, 0, size, size)
+        dial.start = 0
+        fun touch(action: Int, x: Float, y: Float): Boolean {
+            val event = android.view.MotionEvent.obtain(0L, 0L, action, x * d, y * d, 0)
+            return try { dial.onTouchEvent(event) } finally { event.recycle() }
+        }
+        assertFalse(touch(android.view.MotionEvent.ACTION_DOWN, 150f, 271f))
+        assertTrue(touch(android.view.MotionEvent.ACTION_DOWN, 160f, 29f))
+        assertEquals(0, dial.start)
+        assertTrue(touch(android.view.MotionEvent.ACTION_MOVE, 271f, 150f))
+        assertEquals(360, dial.start)
+        assertEquals(420, dial.end)
+    }
 }
