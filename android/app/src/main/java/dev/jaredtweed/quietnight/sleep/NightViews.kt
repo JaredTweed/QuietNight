@@ -65,15 +65,16 @@ class SleepWindowDial(context: Context) : View(context) {
     }
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-            val radius = min(width, height) / 2f - 29 * d
-            val distance = hypot(event.x - width / 2f, event.y - height / 2f)
-            // Only the ring captures a drag; the center stays available for page scrolling.
-            if (abs(distance - radius) > 28 * d) return false
             val a = point(start); val b = point(end)
-            movingStart = hypot(event.x-a.x, event.y-a.y) <= hypot(event.x-b.x, event.y-b.y)
-            parent.requestDisallowInterceptTouchEvent(true)
+            val toStart = hypot(event.x - a.x, event.y - a.y)
+            val toEnd = hypot(event.x - b.x, event.y - b.y)
+            // Leave the rest of the ring to the page's ScrollView.
+            if (min(toStart, toEnd) > 24 * d) return false
+            movingStart = toStart <= toEnd
+            parent?.requestDisallowInterceptTouchEvent(true)
+            return true
         }
-        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN || event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
             val angle = (Math.toDegrees(atan2((event.y-height/2f).toDouble(), (event.x-width/2f).toDouble())) + 450) % 360
             val minute = ((angle / 360 * 1440 / 15).roundToInt() * 15) % 1440
             if (movingStart && minute != end) start = minute
@@ -81,7 +82,9 @@ class SleepWindowDial(context: Context) : View(context) {
             invalidate(); onChange?.invoke(start, end); return true
         }
         if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
-            parent.requestDisallowInterceptTouchEvent(false); performClick(); return true
+            parent?.requestDisallowInterceptTouchEvent(false)
+            if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+            return true
         }
         return true
     }

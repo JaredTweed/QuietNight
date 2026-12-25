@@ -16,6 +16,7 @@ import dev.jaredtweed.quietnight.util.*
 /** Owns only the active wind-down session. AlarmManager owns future start/stop boundaries. */
 class VolumeControlService : Service() {
     companion object {
+        const val ACTION_REFRESH_NOTIFICATION = "dev.jaredtweed.quietnight.REFRESH_NOTIFICATION"
         const val ACTION_STOP = "dev.jaredtweed.quietnight.ACTION_STOP"
         const val ACTION_MUTE_MEDIA = "quietnight.MUTE_MEDIA"
         const val ACTION_CALIBRATE_BLUETOOTH_FLOOR = "dev.jaredtweed.quietnight.ACTION_CALIBRATE_BLUETOOTH_FLOOR"
@@ -74,6 +75,8 @@ class VolumeControlService : Service() {
             SleepScheduler.reconcile(this)
             stopSelf(); return START_NOT_STICKY
         }
+        // The first foreground notification may have been hidden while permission was pending.
+        if (intent?.action == ACTION_REFRESH_NOTIFICATION) notificationFeatures = null
         if (!applyConfig()) return START_NOT_STICKY
         coordinator?.let { c ->
             if (intent?.action == ACTION_MUTE_MEDIA) c.muteMedia()

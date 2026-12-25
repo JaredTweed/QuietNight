@@ -1,5 +1,13 @@
 # Quiet Night
 
+## 2.3.1 (version code 58) — Unreleased
+
+- Show the notification and Stop button after you allow notifications on first use.
+- Try GPS if network location fails and precise location is allowed.
+- Drag a schedule handle to adjust times. Scrolling elsewhere on the dial leaves times unchanged.
+- Reopen missing permissions from Set up filter and keep a separate off button during setup.
+- Remove the obsolete Modify system settings permission.
+
 ## 2.3.0 (version code 57) — 2026-12-07
 
 - Apply the same Material styling and wallpaper colors to the home screen, menus, dialogs, and license notices.

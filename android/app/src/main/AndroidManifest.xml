@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Audio attenuation via AudioEffect global session -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -14,9 +14,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Post notification (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Only to restore an outstanding brightness transaction from a pre-overlay version.
-         The overlay slider never writes system settings; new installs never request this. -->
-    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Optional persistent scheduling fallback for app-only overlays and Android 12/13.
          Full-screen filtering on Android 14+ uses its bound service's listener timer. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />

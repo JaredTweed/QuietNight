@@ -129,4 +129,25 @@ class LocationRequestTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+
+    @Test fun silentNetworkFallsBackToGpsAndLateNetworkFixIsIgnored() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
+            android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.ACCESS_FINE_LOCATION)
+        `when`(manager.getProviders(true)).thenReturn(listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER))
+        doAnswer { call ->
+            call.getArgument<Consumer<Location>>(3).accept(location(52.0))
+            null
+        }.`when`(manager).getCurrentLocation(eq(LocationManager.GPS_PROVIDER),
+            any(CancellationSignal::class.java), any(Executor::class.java), any())
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            invoke(activity, "locate")
+            assertEquals(1, results.size)
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(8, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(cancellations.single().isCanceled)
+            results.single().accept(location(10.0))
+            assertEquals(52.0, SleepSettings.read(activity).latitude!!, 0.0)
+        } finally { controller.pause().stop().destroy() }
+    }
 }

@@ -75,7 +75,7 @@ The inherited source history starts on 2026-06-26, while this fork's development
 
 ### APK report notes
 
-The APK report's minor findings reflect disclosed, optional features: `SYSTEM_ALERT_WINDOW` is the ordinary-app overlay fallback; coarse/fine location are requested only for an explicit one-time accuracy upgrade (the default time-zone mode needs neither); and the accessibility-service intent is for trusted system-UI filtering and the opt-in service's scoped volume-key shortcut, without screen content retrieval or recorded keys. `WRITE_SETTINGS` is retained solely to recover a pending brightness transaction from an older version; new installs never request it and overlay dimming does not write system brightness. Exact-alarm access is only the older-Android/app-overlay scheduling fallback.
+The APK report's minor findings reflect disclosed, optional features: `SYSTEM_ALERT_WINDOW` is the ordinary-app overlay fallback; coarse/fine location are requested only for an explicit one-time accuracy upgrade (the default time-zone mode needs neither); and the accessibility-service intent is for trusted system-UI filtering and the opt-in service's scoped volume-key shortcut, without screen content retrieval or recorded keys. In 2.3.0, `WRITE_SETTINGS` is retained solely to recover a pending brightness transaction from an older version; new installs never request it and overlay dimming does not write system brightness. Exact-alarm access is only the older-Android/app-overlay scheduling fallback.
 
 Build verification: https://github.com/JaredTweed/QuietNight/blob/main/fdroid/VERIFICATION.md
 
