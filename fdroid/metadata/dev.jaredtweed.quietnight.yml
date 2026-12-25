@@ -16,9 +16,9 @@ Binaries:
   https://github.com/JaredTweed/QuietNight/releases/download/quietnight-v%v/QuietNight-%v.apk
 
 Builds:
-  - versionName: 2.3.0
-    versionCode: 57
-    commit: 41fe821545e2ca1aba411929b13466c97f60c8f2
+  - versionName: 2.3.1
+    versionCode: 58
+    commit: b39619e3ae9e390b92088d2209417d6b68dc9dc7
     subdir: android/app
     gradle:
       - fdroid
@@ -27,5 +27,5 @@ AllowedAPKSigningKeys: f90cc5f530bc227418eb1d0a016a790b052e6591a5c038a9979ab6e55
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^quietnight-v[0-9].*$
-CurrentVersion: 2.3.0
-CurrentVersionCode: 57
+CurrentVersion: 2.3.1
+CurrentVersionCode: 58
