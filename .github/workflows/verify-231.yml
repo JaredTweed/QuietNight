@@ -18,7 +18,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/data/metadata"
           cp fdroid/metadata/dev.jaredtweed.quietnight.yml "$RUNNER_TEMP/data/metadata/"
           cd "$RUNNER_TEMP/data"
-          docker run --rm -v "$PWD:/data" -w /data --entrypoint /bin/bash registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie -ec '
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          echo 'sdk_path: /opt/host-sdk' > config.yml
+          docker run --rm -e ANDROID_HOME=/opt/host-sdk -e ANDROID_SDK_ROOT=/opt/host-sdk -v "$ANDROID_HOME:/opt/host-sdk:ro" -v "$PWD:/data" -w /data --entrypoint /bin/bash registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie -ec '
             set -o pipefail
             git clone --depth 1 https://gitlab.com/fdroid/fdroidserver.git /tmp/server
             export PATH="/tmp/server:$PATH"

@@ -18,7 +18,7 @@ Binaries:
 Builds:
   - versionName: 2.3.1
     versionCode: 58
-    commit: f3d91482febbfe213e4283b6d62dd3dd21dd489b
+    commit: 8f3e8d5b8a63159ec845aa6acbccb0ea51073e50
     subdir: android/app
     gradle:
       - fdroid
