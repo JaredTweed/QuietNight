@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.slider.Slider
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -136,7 +137,20 @@ class HomeScreenTest {
             assertFalse(SleepSettings.read(activity).audio)
         } finally { controller.pause().stop().destroy() }
     }
-    @Test fun indicatorReflectsLiveQuietStateWithoutOfferingAnAttenuationSlider() {
+    @Test fun indicatorReflectsLiveQuietStateWithoutOfferingAnAttenuationSlider() =
+        checkQuietLevel("quiet-night-audio")
+
+    @Test @Config(qualifiers = "w360dp-h800dp-xhdpi")
+    fun doubleFontScaleKeepsLevelAndActionStatesVisible() {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            checkQuietLevel("quiet-night-large-text", largeText = true)
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    private fun checkQuietLevel(name: String, largeText: Boolean = false) {
         val app = RuntimeEnvironment.getApplication()
         SleepSettings.write(app, SleepConfig(audio = true))
         Prefs.setAttenuation(app, -15f); Prefs.setLevelInQuietZone(app, true)
@@ -151,7 +165,32 @@ class HomeScreenTest {
             assertEquals("Media volume, −15 dB", indicator.contentDescription)
             assertFalse(indicator.isClickable)
             assertEquals(2, all.filterIsInstance<Slider>().size)
-            screenshots(activity, "quiet-night-audio", audio = true)
+            screenshots(activity, name, audio = true)
+            val modes = all.filterIsInstance<MaterialButtonToggleGroup>().single()
+            val choices = views(modes).filterIsInstance<Button>()
+            assertEquals(listOf("Always", "Sunset", "Custom"), choices.map { it.text.toString() })
+            for (choice in choices) {
+                assertEquals(0, choice.layout.getEllipsisCount(0))
+                assertTrue(choice.layout.height <= choice.height - choice.compoundPaddingTop - choice.compoundPaddingBottom)
+            }
+            if (largeText) {
+                assertTrue(choices.zipWithNext().all { (a, b) -> a.top < b.top })
+                assertTrue(indicator.height > 84 * activity.resources.displayMetrics.density)
+                val meter = Bitmap.createBitmap(indicator.width, indicator.height, Bitmap.Config.ARGB_8888)
+                indicator.draw(Canvas(meter))
+                // The readout must leave clear space above its glyphs.
+                assertTrue((0 until meter.width).all { meter.getPixel(it, 0) == 0 })
+                meter.recycle()
+                val buttons = all.filterIsInstance<ExtendedFloatingActionButton>()
+                assertEquals(listOf("Filter off", "Quiet steps on"), buttons.map { it.text.toString() })
+                for (button in buttons) {
+                    val layout = button.layout
+                    assertTrue(layout.height <= button.height - button.compoundPaddingTop - button.compoundPaddingBottom)
+                    assertEquals(button.text.length, layout.getLineEnd(layout.lineCount - 1))
+                }
+            } else {
+                assertTrue(choices.zipWithNext().all { (a, b) -> a.left < b.left })
+            }
         } finally { controller.pause().stop().destroy() }
     }
     @Test @Config(qualifiers = "w360dp-h800dp-xhdpi")
