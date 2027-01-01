@@ -82,6 +82,10 @@ class MainActivity : NightActivity() {
             addView(actions, FrameLayout.LayoutParams(if (widePage) dp(520) else -1, -2,
                 Gravity.CENTER_HORIZONTAL))
         }
+        actions.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            // Keep the last card reachable even when the controls wrap or stack.
+            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, view.height + dp(40))
+        }
         frame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         frame.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         applyPageInsets(frame, scroll) { bars ->
@@ -109,8 +113,10 @@ class MainActivity : NightActivity() {
         ExtendedFloatingActionButton(this).apply {
             text = label; contentDescription = description
             isAllCaps = false; textSize = 14f
-            // The starting label needs two lines on compact screens.
-            isSingleLine = false; maxLines = 2; ellipsize = null
+            isSingleLine = false; maxLines = Int.MAX_VALUE; ellipsize = null
+            minHeight = dp(56)
+            setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
+            iconSize = dp(20); iconPadding = dp(8)
             setIconResource(icon); minimumWidth = dp(126)
             setTextColor(if (active) colors.onPrimary else colors.text)
             iconTint = ColorStateList.valueOf(if (active) colors.onPrimary else colors.secondaryAccent)
@@ -251,8 +257,17 @@ class MainActivity : NightActivity() {
 
         val screen = actionButton("Filter off", R.drawable.ic_screen_controls, config.screen, "Toggle screen filter") { toggleScreen() }
         val audio = actionButton("Quiet steps off", R.drawable.ic_volume_slider, config.audio, "Toggle quiet steps") { toggleAudio() }
-        actions.addView(screen, LinearLayout.LayoutParams(0, dp(56), 1f))
-        actions.addView(audio, LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(8) })
+        // Keep room for a full word and the icon even in the longest states.
+        val pageWidth = if (widePage) dp(520) else dp(resources.configuration.screenWidthDp) - dp(40)
+        val halfWidth = (pageWidth - actions.paddingLeft - actions.paddingRight - dp(8)) / 2
+        val stack = audio.paint.measureText("scheduled") + audio.paddingStart + audio.paddingEnd +
+            audio.iconSize + audio.iconPadding > halfWidth
+        actions.orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        fun actionParams() = if (stack) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
+        actions.addView(screen, actionParams())
+        actions.addView(audio, actionParams().apply {
+            if (stack) topMargin = dp(8) else marginStart = dp(8)
+        })
         screenAction = screen; audioAction = audio
         refreshStatus(); scroll.post { scroll.scrollTo(0, y) }
     }

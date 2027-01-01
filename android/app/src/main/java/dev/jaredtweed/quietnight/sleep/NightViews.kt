@@ -120,41 +120,45 @@ class QuietLevelIndicator(context: Context) : View(context) {
         invalidate()
     }
 
+    private fun textPaint(sp: Float, style: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif", style)
+        textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+            sp, resources.displayMetrics)
+        color = colors.secondary
+    }
+    private val label = textPaint(10f, Typeface.BOLD)
+    private val value = textPaint(17f, Typeface.BOLD).apply { textAlign = Paint.Align.RIGHT }
+    private val scale = textPaint(11f, Typeface.NORMAL)
+    private val headerBaseline = 4 * d - min(label.fontMetrics.top, value.fontMetrics.top)
+    private val barTop = headerBaseline + max(label.fontMetrics.bottom, value.fontMetrics.bottom) + 6 * d
+    private val barHeight = 13 * d
+    private val scaleBaseline = barTop + barHeight + 6 * d - scale.fontMetrics.top
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (84 * d).roundToInt())
+        val required = ceil(scaleBaseline + scale.fontMetrics.bottom + 4 * d).toInt()
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec),
+            resolveSize(max((84 * d).roundToInt(), required), heightMeasureSpec))
     }
 
     override fun onDraw(c: Canvas) {
         val left = 2 * d
         val right = width - 2 * d
-        val top = 8 * d
-        p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        p.textSize = 10 * resources.displayMetrics.scaledDensity
-        p.textAlign = Paint.Align.LEFT
-        p.color = colors.secondary
-        c.drawText("MEDIA", left, top + 8 * d, p)
-        p.textAlign = Paint.Align.RIGHT
-        p.textSize = 17 * resources.displayMetrics.scaledDensity
-        p.color = if (running) colors.secondaryAccent else colors.secondary
-        c.drawText(readout, right, top + 9 * d, p)
+        value.color = if (running) colors.secondaryAccent else colors.secondary
+        c.drawText("MEDIA", left, headerBaseline, label)
+        c.drawText(readout, right, headerBaseline, value)
 
         val steps = 6
         val gap = 5 * d
-        val barTop = top + 22 * d
-        val barHeight = 13 * d
         val barWidth = (right - left - gap * (steps - 1)) / steps
         val filled = if (running) (levelDb / 5f).roundToInt().coerceIn(0, steps) else 0
-        p.textAlign = Paint.Align.LEFT
         for (i in 0 until steps) {
             val x = left + i * (barWidth + gap)
             p.color = if (i < filled) colors.primary else colors.stroke
             c.drawRoundRect(x, barTop, x + barWidth, barTop + barHeight, 4 * d, 4 * d, p)
         }
-        p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        p.textSize = 11 * resources.displayMetrics.scaledDensity
-        p.color = colors.secondary
-        c.drawText("0 dB", left, barTop + barHeight + 17 * d, p)
-        p.textAlign = Paint.Align.RIGHT
-        c.drawText("−30 dB", right, barTop + barHeight + 17 * d, p)
+        scale.textAlign = Paint.Align.LEFT
+        c.drawText("0 dB", left, scaleBaseline, scale)
+        scale.textAlign = Paint.Align.RIGHT
+        c.drawText("−30 dB", right, scaleBaseline, scale)
     }
 }

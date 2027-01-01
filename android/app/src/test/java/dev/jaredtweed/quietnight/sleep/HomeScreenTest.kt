@@ -136,7 +136,20 @@ class HomeScreenTest {
             assertFalse(SleepSettings.read(activity).audio)
         } finally { controller.pause().stop().destroy() }
     }
-    @Test fun indicatorReflectsLiveQuietStateWithoutOfferingAnAttenuationSlider() {
+    @Test fun indicatorReflectsLiveQuietStateWithoutOfferingAnAttenuationSlider() =
+        checkQuietLevel("quiet-night-audio")
+
+    @Test @Config(qualifiers = "w360dp-h800dp-xhdpi")
+    fun doubleFontScaleKeepsLevelAndActionStatesVisible() {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            checkQuietLevel("quiet-night-large-text")
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    private fun checkQuietLevel(name: String) {
         val app = RuntimeEnvironment.getApplication()
         SleepSettings.write(app, SleepConfig(audio = true))
         Prefs.setAttenuation(app, -15f); Prefs.setLevelInQuietZone(app, true)
@@ -151,7 +164,17 @@ class HomeScreenTest {
             assertEquals("Media volume, −15 dB", indicator.contentDescription)
             assertFalse(indicator.isClickable)
             assertEquals(2, all.filterIsInstance<Slider>().size)
-            screenshots(activity, "quiet-night-audio", audio = true)
+            screenshots(activity, name, audio = true)
+            if (name == "quiet-night-large-text") {
+                assertTrue(indicator.height > 84 * activity.resources.displayMetrics.density)
+                val buttons = all.filterIsInstance<ExtendedFloatingActionButton>()
+                assertEquals(listOf("Filter off", "Quiet steps on"), buttons.map { it.text.toString() })
+                for (button in buttons) {
+                    val layout = button.layout
+                    assertTrue(layout.height <= button.height - button.compoundPaddingTop - button.compoundPaddingBottom)
+                    assertEquals(button.text.length, layout.getLineEnd(layout.lineCount - 1))
+                }
+            }
         } finally { controller.pause().stop().destroy() }
     }
     @Test @Config(qualifiers = "w360dp-h800dp-xhdpi")
