@@ -62,7 +62,7 @@ The inherited source history starts on 2026-06-26, while this fork's development
 * [x] The commit field contains the complete 40-character source hash.
 * [x] No external source repositories or srclibs are required. Runtime dependencies are FLOSS artifacts from Google Maven and Maven Central. IANA city data is public domain, pinned, and generated offline.
 * [x] R8/resource shrinking are enabled and encrypted AGP dependency information is disabled.
-* [x] Developer-signed reproducible builds are enabled. `Binaries` selects the [signed 2.3.0 reference APK](https://github.com/JaredTweed/QuietNight/releases/download/quietnight-v2.3.0/QuietNight-2.3.0.apk), and `AllowedAPKSigningKeys` pins certificate SHA-256 `f90cc5f530bc227418eb1d0a016a790b052e6591a5c038a9979ab6e5544a4e2f`. The private key stays outside source and CI. Debug builds retain their separate `.debug` application ID.
+* [x] Developer-signed reproducible builds are enabled. `Binaries` selects the [signed 2.3.0 reference APK](https://github.com/JaredTweed/QuietNight/releases/download/quietnight-v2.3.0/QuietNight-2.3.0.apk), and `AllowedAPKSigningKeys` pins certificate SHA-256 `f90cc5f530bc227418eb1d0a016a790b052e6591a5c038a9979ab6e5544a4e2f`. The protected [signing workflow](SIGNING.md) uses GitHub environment secrets. Debug builds retain their separate `.debug` application ID.
 * [x] ABI splitting is not needed: the optimized APK is approximately 2.4 MB and the app contains no ABI-specific native code.
 
 ### Build and pipeline evidence
