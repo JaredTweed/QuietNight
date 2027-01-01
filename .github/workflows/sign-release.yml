@@ -1,0 +1,67 @@
+name: Sign Quiet Night release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful unsigned tag build run ID
+        required: true
+        type: string
+      rebuilt_sha256:
+        description: SHA-256 of the independently rebuilt unsigned F-Droid APK
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && github.repository == 'JaredTweed/QuietNight'
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+            fdroid
+      - name: Check tag, build provenance and independent digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          REBUILT: ${{ inputs.rebuilt_sha256 }}
+        shell: bash
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$REBUILT" =~ ^[0-9a-f]{64}$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          jq -e '.event == "push" and .conclusion == "success" and .path == ".github/workflows/fdroid-repro-build.yml"' <<< "$run"
+          tag=$(jq -r .head_branch <<< "$run")
+          [[ "$tag" =~ ^quietnight-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          [[ "$commit" == "$(jq -r .head_sha <<< "$run")" ]]
+          gh run download "$RUN_ID" -n quiet-night-unsigned-release -D "$RUNNER_TEMP/unsigned"
+          files=("$RUNNER_TEMP"/unsigned/*.apk)
+          [[ ${#files[@]} == 1 ]]
+          cp -- "${files[0]}" "$RUNNER_TEMP/reference.apk"
+          echo "$REBUILT  $RUNNER_TEMP/reference.apk" | sha256sum -c -
+          echo "APK=QuietNight-${tag#quietnight-v}.apk" >> "$GITHUB_ENV"
+      - name: Sign and verify pinned certificate
+        shell: bash
+        env:
+          QUIET_NIGHT_KEYSTORE_BASE64: ${{ secrets.QUIET_NIGHT_KEYSTORE_BASE64 }}
+          QUIET_NIGHT_KEYSTORE_PASSWORD: ${{ secrets.QUIET_NIGHT_KEYSTORE_PASSWORD }}
+          REBUILT: ${{ inputs.rebuilt_sha256 }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$QUIET_NIGHT_KEYSTORE_BASE64" | base64 -d > "$key"
+          unset QUIET_NIGHT_KEYSTORE_BASE64
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          python3 tools/sign_release.py --reference "$RUNNER_TEMP/reference.apk" \
+            --reproduced-sha256 "$REBUILT" --keystore "$key" --output "$APK"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-release
+          path: ${{ env.APK }}
+          if-no-files-found: error

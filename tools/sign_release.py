@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign matching CI/F-Droid APKs locally using the private release key in Secret Service."""
+"""Sign matching CI/F-Droid APKs using the Quiet Night release key."""
 
 import argparse
 import hashlib
@@ -20,11 +20,11 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def sign(reference, reproduced, output, keystore, build_tools):
+def sign(reference, reproduced_hash, output, keystore, build_tools):
     if output.exists():
         raise ValueError("Output already exists; published release APKs must never be replaced")
     reference_hash = sha256(reference)
-    if reference_hash != sha256(reproduced):
+    if reference_hash != reproduced_hash:
         raise ValueError("CI and F-Droid unsigned APKs differ; resolve reproducibility before signing")
 
     apksigner = build_tools / "apksigner"
@@ -49,12 +49,12 @@ def sign(reference, reproduced, output, keystore, build_tools):
 
     certificate = (ROOT / "fdroid/release-signing-certificate.pem").read_text()
     expected_fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate)).hexdigest()
-    password = subprocess.check_output(
+    password = tool_environment.pop("QUIET_NIGHT_KEYSTORE_PASSWORD", None) if os.getenv("GITHUB_ACTIONS") else subprocess.check_output(
         ["secret-tool", "lookup", "application", "quietnight", "purpose", "release-signing"],
         text=True,
     ).rstrip("\n")
     if not password:
-        raise ValueError("Release password is missing from the system keyring")
+        raise ValueError("Release password is missing")
     signing_environment = tool_environment.copy()
     signing_environment["QUIET_NIGHT_KEYSTORE_PASSWORD"] = password
 
@@ -90,7 +90,9 @@ def sign(reference, reproduced, output, keystore, build_tools):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True, help="Unsigned tagged GitHub CI APK")
-    parser.add_argument("--reproduced", type=Path, required=True, help="Independent clean F-Droid rebuild")
+    rebuild = parser.add_mutually_exclusive_group(required=True)
+    rebuild.add_argument("--reproduced-sha256", help="SHA-256 of the independent F-Droid rebuild")
+    rebuild.add_argument("--reproduced", type=Path, help="Independent clean F-Droid rebuild")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--keystore", type=Path,
                         default=Path.home() / ".local/share/quietnight/signing/release.p12")
@@ -101,7 +103,7 @@ def main():
     if args.build_tools is None:
         parser.error("Set ANDROID_HOME or pass --build-tools")
     try:
-        sign(args.reference.resolve(), args.reproduced.resolve(), args.output.resolve(),
+        sign(args.reference.resolve(), sha256(args.reproduced) if args.reproduced else args.reproduced_sha256, args.output.resolve(),
              args.keystore.expanduser().resolve(), args.build_tools.resolve())
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Release signing failed: {error}\n")
