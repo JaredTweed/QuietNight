@@ -148,6 +148,27 @@ class MainActivity : NightActivity() {
         }
         parent.add(s); return s to amount
     }
+    // Use the measured space inside the card, including in split-screen and after insets.
+    private fun LinearLayout.fitScheduleButtons(widthSpec: Int, gap: Int = 0) {
+        if (childCount == 0 || View.MeasureSpec.getMode(widthSpec) == View.MeasureSpec.UNSPECIFIED) return
+        val available = View.MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight - gap * (childCount - 1)
+        val stack = (0 until childCount).any { index ->
+            val button = getChildAt(index) as Button
+            val labelWidth = android.text.Layout.getDesiredWidth(button.text, button.paint)
+            labelWidth + button.compoundPaddingLeft + button.compoundPaddingRight > available / childCount
+        }
+        orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        for (i in 0 until childCount) {
+            val params = getChildAt(i).layoutParams as LinearLayout.LayoutParams
+            params.width = if (stack) ViewGroup.LayoutParams.MATCH_PARENT else 0
+            params.weight = if (stack) 0f else 1f
+            if (gap > 0 && i > 0) {
+                params.marginStart = if (stack) 0 else gap
+                params.topMargin = if (stack) gap else 0
+            }
+        }
+    }
+
     private fun render() {
         val y = scroll.scrollY
         root.removeAllViews(); actions.removeAllViews()
@@ -180,20 +201,25 @@ class MainActivity : NightActivity() {
         }
 
         val schedule = card(root, "Screen schedule")
-        val modes = MaterialButtonToggleGroup(this).apply {
+        val modes = object : MaterialButtonToggleGroup(this@MainActivity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                fitScheduleButtons(widthMeasureSpec)
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             isSingleSelection = true; isSelectionRequired = true
         }
         val modeIds = mutableMapOf<Int, ScheduleMode>()
         for ((mode, name) in listOf(ScheduleMode.ALWAYS to "Always", ScheduleMode.SUN to "Sunset", ScheduleMode.CUSTOM to "Custom")) {
             val choice = button(name, config.mode == mode) {}.apply {
-                id = View.generateViewId(); isCheckable = true
+                id = View.generateViewId(); isCheckable = true; minHeight = dp(48)
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 insetTop = 0; insetBottom = 0
                 strokeWidth = dp(1)
                 strokeColor = ColorStateList.valueOf(if (config.mode == mode) colors.primary else colors.stroke)
             }
             modeIds[choice.id] = mode
-            modes.addView(choice, LinearLayout.LayoutParams(0, dp(48), 1f))
+            modes.addView(choice, LinearLayout.LayoutParams(0, -2, 1f))
             if (config.mode == mode) modes.check(choice.id)
         }
         modes.addOnButtonCheckedListener { _, id, checked ->
@@ -220,12 +246,17 @@ class MainActivity : NightActivity() {
             ScheduleMode.CUSTOM -> {
                 val dial = SleepWindowDial(this).apply { start = config.start; end = config.end }
                 schedule.addView(dial, LinearLayout.LayoutParams(-1, dp(232)).apply { topMargin = dp(8) })
-                val times = LinearLayout(this)
+                val times = object : LinearLayout(this@MainActivity) {
+                    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                        fitScheduleButtons(widthMeasureSpec, dp(8))
+                        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    }
+                }
                 val startButton = button("${startLabel(config.fadeInMinutes)}\n${formatTime(config.start)}") { pickTime(true) }
                 customStartButton = startButton
                 val endButton = button("END\n${formatTime(config.end)}") { pickTime(false) }
-                times.addView(startButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
-                times.addView(endButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+                times.addView(startButton, LinearLayout.LayoutParams(0, -2, 1f))
+                times.addView(endButton, LinearLayout.LayoutParams(0, -2, 1f))
                 schedule.add(times, 2)
                 dial.onChange = { start, end ->
                     startButton.text = "${startLabel(SleepSettings.read(this).fadeInMinutes)}\n${formatTime(start)}"

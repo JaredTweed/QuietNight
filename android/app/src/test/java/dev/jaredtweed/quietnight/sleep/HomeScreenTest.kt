@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.slider.Slider
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -165,7 +166,15 @@ class HomeScreenTest {
             assertFalse(indicator.isClickable)
             assertEquals(2, all.filterIsInstance<Slider>().size)
             screenshots(activity, name, audio = true)
+            val modes = all.filterIsInstance<MaterialButtonToggleGroup>().single()
+            val choices = views(modes).filterIsInstance<Button>()
+            assertEquals(listOf("Always", "Sunset", "Custom"), choices.map { it.text.toString() })
+            for (choice in choices) {
+                assertEquals(0, choice.layout.getEllipsisCount(0))
+                assertTrue(choice.layout.height <= choice.height - choice.compoundPaddingTop - choice.compoundPaddingBottom)
+            }
             if (largeText) {
+                assertTrue(choices.zipWithNext().all { (a, b) -> a.top < b.top })
                 assertTrue(indicator.height > 84 * activity.resources.displayMetrics.density)
                 val meter = Bitmap.createBitmap(indicator.width, indicator.height, Bitmap.Config.ARGB_8888)
                 indicator.draw(Canvas(meter))
@@ -179,6 +188,8 @@ class HomeScreenTest {
                     assertTrue(layout.height <= button.height - button.compoundPaddingTop - button.compoundPaddingBottom)
                     assertEquals(button.text.length, layout.getLineEnd(layout.lineCount - 1))
                 }
+            } else {
+                assertTrue(choices.zipWithNext().all { (a, b) -> a.left < b.left })
             }
         } finally { controller.pause().stop().destroy() }
     }
