@@ -1,0 +1,36 @@
+name: Independent Quiet Night 2.3.1 F-Droid rebuild
+on:
+  push:
+    branches: [verify/quietnight-2.3.1]
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rebuild source in F-Droid buildserver
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/data/metadata"
+          cp fdroid/metadata/dev.jaredtweed.quietnight.yml "$RUNNER_TEMP/data/metadata/"
+          cd "$RUNNER_TEMP/data"
+          docker run --rm -v "$PWD:/data" -w /data --entrypoint /bin/bash registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie -ec '
+            set -o pipefail
+            git clone --depth 1 https://gitlab.com/fdroid/fdroidserver.git /tmp/server
+            export PATH="/tmp/server:$PATH"
+            app=dev.jaredtweed.quietnight
+            if ! fdroid build --stop --test --scan-binary --refresh-scanner --no-tarball "$app:58" 2>&1 | tee build.log; then
+              grep -Fq "QuietNight-2.3.1.apk" build.log && grep -q "404" build.log || exit 1
+            fi
+            test -s "tmp/${app}_58.apk"
+            sha256sum "tmp/${app}_58.apk"
+          '
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fdroid-unsigned-58
+          path: ${{ runner.temp }}/data/tmp/dev.jaredtweed.quietnight_58.apk
+          if-no-files-found: error
