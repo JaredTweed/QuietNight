@@ -82,6 +82,10 @@ class MainActivity : NightActivity() {
             addView(actions, FrameLayout.LayoutParams(if (widePage) dp(520) else -1, -2,
                 Gravity.CENTER_HORIZONTAL))
         }
+        actions.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            // Keep the last card reachable even when the controls wrap or stack.
+            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, view.height + dp(40))
+        }
         frame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         frame.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         applyPageInsets(frame, scroll) { bars ->
@@ -109,8 +113,10 @@ class MainActivity : NightActivity() {
         ExtendedFloatingActionButton(this).apply {
             text = label; contentDescription = description
             isAllCaps = false; textSize = 14f
-            // The starting label needs two lines on compact screens.
-            isSingleLine = false; maxLines = 2; ellipsize = null
+            isSingleLine = false; maxLines = Int.MAX_VALUE; ellipsize = null
+            minHeight = dp(56)
+            setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
+            iconSize = dp(20); iconPadding = dp(8)
             setIconResource(icon); minimumWidth = dp(126)
             setTextColor(if (active) colors.onPrimary else colors.text)
             iconTint = ColorStateList.valueOf(if (active) colors.onPrimary else colors.secondaryAccent)
@@ -142,6 +148,27 @@ class MainActivity : NightActivity() {
         }
         parent.add(s); return s to amount
     }
+    // Use the measured space inside the card, including in split-screen and after insets.
+    private fun LinearLayout.fitScheduleButtons(widthSpec: Int, gap: Int = 0) {
+        if (childCount == 0 || View.MeasureSpec.getMode(widthSpec) == View.MeasureSpec.UNSPECIFIED) return
+        val available = View.MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight - gap * (childCount - 1)
+        val stack = (0 until childCount).any { index ->
+            val button = getChildAt(index) as Button
+            val labelWidth = android.text.Layout.getDesiredWidth(button.text, button.paint)
+            labelWidth + button.compoundPaddingLeft + button.compoundPaddingRight > available / childCount
+        }
+        orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        for (i in 0 until childCount) {
+            val params = getChildAt(i).layoutParams as LinearLayout.LayoutParams
+            params.width = if (stack) ViewGroup.LayoutParams.MATCH_PARENT else 0
+            params.weight = if (stack) 0f else 1f
+            if (gap > 0 && i > 0) {
+                params.marginStart = if (stack) 0 else gap
+                params.topMargin = if (stack) gap else 0
+            }
+        }
+    }
+
     private fun render() {
         val y = scroll.scrollY
         root.removeAllViews(); actions.removeAllViews()
@@ -174,20 +201,25 @@ class MainActivity : NightActivity() {
         }
 
         val schedule = card(root, "Screen schedule")
-        val modes = MaterialButtonToggleGroup(this).apply {
+        val modes = object : MaterialButtonToggleGroup(this@MainActivity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                fitScheduleButtons(widthMeasureSpec)
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             isSingleSelection = true; isSelectionRequired = true
         }
         val modeIds = mutableMapOf<Int, ScheduleMode>()
         for ((mode, name) in listOf(ScheduleMode.ALWAYS to "Always", ScheduleMode.SUN to "Sunset", ScheduleMode.CUSTOM to "Custom")) {
             val choice = button(name, config.mode == mode) {}.apply {
-                id = View.generateViewId(); isCheckable = true
+                id = View.generateViewId(); isCheckable = true; minHeight = dp(48)
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 insetTop = 0; insetBottom = 0
                 strokeWidth = dp(1)
                 strokeColor = ColorStateList.valueOf(if (config.mode == mode) colors.primary else colors.stroke)
             }
             modeIds[choice.id] = mode
-            modes.addView(choice, LinearLayout.LayoutParams(0, dp(48), 1f))
+            modes.addView(choice, LinearLayout.LayoutParams(0, -2, 1f))
             if (config.mode == mode) modes.check(choice.id)
         }
         modes.addOnButtonCheckedListener { _, id, checked ->
@@ -214,12 +246,17 @@ class MainActivity : NightActivity() {
             ScheduleMode.CUSTOM -> {
                 val dial = SleepWindowDial(this).apply { start = config.start; end = config.end }
                 schedule.addView(dial, LinearLayout.LayoutParams(-1, dp(232)).apply { topMargin = dp(8) })
-                val times = LinearLayout(this)
+                val times = object : LinearLayout(this@MainActivity) {
+                    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                        fitScheduleButtons(widthMeasureSpec, dp(8))
+                        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    }
+                }
                 val startButton = button("${startLabel(config.fadeInMinutes)}\n${formatTime(config.start)}") { pickTime(true) }
                 customStartButton = startButton
                 val endButton = button("END\n${formatTime(config.end)}") { pickTime(false) }
-                times.addView(startButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
-                times.addView(endButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+                times.addView(startButton, LinearLayout.LayoutParams(0, -2, 1f))
+                times.addView(endButton, LinearLayout.LayoutParams(0, -2, 1f))
                 schedule.add(times, 2)
                 dial.onChange = { start, end ->
                     startButton.text = "${startLabel(SleepSettings.read(this).fadeInMinutes)}\n${formatTime(start)}"
@@ -251,8 +288,17 @@ class MainActivity : NightActivity() {
 
         val screen = actionButton("Filter off", R.drawable.ic_screen_controls, config.screen, "Toggle screen filter") { toggleScreen() }
         val audio = actionButton("Quiet steps off", R.drawable.ic_volume_slider, config.audio, "Toggle quiet steps") { toggleAudio() }
-        actions.addView(screen, LinearLayout.LayoutParams(0, dp(56), 1f))
-        actions.addView(audio, LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(8) })
+        // Keep room for a full word and the icon even in the longest states.
+        val pageWidth = if (widePage) dp(520) else dp(resources.configuration.screenWidthDp) - dp(40)
+        val halfWidth = (pageWidth - actions.paddingLeft - actions.paddingRight - dp(8)) / 2
+        val stack = audio.paint.measureText("scheduled") + audio.paddingStart + audio.paddingEnd +
+            audio.iconSize + audio.iconPadding > halfWidth
+        actions.orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        fun actionParams() = if (stack) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
+        actions.addView(screen, actionParams())
+        actions.addView(audio, actionParams().apply {
+            if (stack) topMargin = dp(8) else marginStart = dp(8)
+        })
         screenAction = screen; audioAction = audio
         refreshStatus(); scroll.post { scroll.scrollTo(0, y) }
     }

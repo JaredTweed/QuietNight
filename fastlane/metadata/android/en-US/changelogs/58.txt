@@ -3,3 +3,4 @@
 - Drag a schedule handle to adjust times. Scrolling elsewhere on the dial leaves times unchanged.
 - Reopen missing permissions from Set up filter and keep a separate off button during setup.
 - Remove the obsolete Modify system settings permission.
+- Keep schedule, volume and on/off labels readable at large font sizes.
