@@ -21,13 +21,14 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           echo 'sdk_path: /opt/host-sdk' > config.yml
-          docker run --rm -e ANDROID_HOME=/opt/host-sdk -e ANDROID_SDK_ROOT=/opt/host-sdk -v "$ANDROID_HOME:/opt/host-sdk:ro" -v "$PWD:/data" -w /data --entrypoint /bin/bash registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie -ec '
+          status=$(curl -sSL -o /dev/null -w '%{http_code}' 'https://github.com/JaredTweed/QuietNight/releases/download/quietnight-v2.3.1/QuietNight-2.3.1.apk')
+          docker run -e STATUS="$status" --rm -e ANDROID_HOME=/opt/host-sdk -e ANDROID_SDK_ROOT=/opt/host-sdk -v "$ANDROID_HOME:/opt/host-sdk:ro" -v "$PWD:/data" -w /data --entrypoint /bin/bash registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie -ec '
             set -o pipefail
             git clone --depth 1 https://gitlab.com/fdroid/fdroidserver.git /tmp/server
             export PATH="/tmp/server:$PATH"
             app=dev.jaredtweed.quietnight
             if ! fdroid build --stop --test --scan-binary --refresh-scanner --no-tarball "$app:58" 2>&1 | tee build.log; then
-              grep -Fq "QuietNight-2.3.1.apk" build.log && grep -q "404" build.log || exit 1
+              test "$STATUS" = 404 && grep -Fq "Downloading Binaries from https://github.com/JaredTweed/QuietNight/releases/download/quietnight-v2.3.1/QuietNight-2.3.1.apk failed" build.log || exit 1
             fi
             test -s "tmp/${app}_58.apk"
             sha256sum "tmp/${app}_58.apk"
