@@ -143,13 +143,13 @@ class HomeScreenTest {
     fun doubleFontScaleKeepsLevelAndActionStatesVisible() {
         RuntimeEnvironment.setFontScale(2f)
         try {
-            checkQuietLevel("quiet-night-large-text")
+            checkQuietLevel("quiet-night-large-text", largeText = true)
         } finally {
             RuntimeEnvironment.setFontScale(1f)
         }
     }
 
-    private fun checkQuietLevel(name: String) {
+    private fun checkQuietLevel(name: String, largeText: Boolean = false) {
         val app = RuntimeEnvironment.getApplication()
         SleepSettings.write(app, SleepConfig(audio = true))
         Prefs.setAttenuation(app, -15f); Prefs.setLevelInQuietZone(app, true)
@@ -165,8 +165,13 @@ class HomeScreenTest {
             assertFalse(indicator.isClickable)
             assertEquals(2, all.filterIsInstance<Slider>().size)
             screenshots(activity, name, audio = true)
-            if (name == "quiet-night-large-text") {
+            if (largeText) {
                 assertTrue(indicator.height > 84 * activity.resources.displayMetrics.density)
+                val meter = Bitmap.createBitmap(indicator.width, indicator.height, Bitmap.Config.ARGB_8888)
+                indicator.draw(Canvas(meter))
+                // The readout must leave clear space above its glyphs.
+                assertTrue((0 until meter.width).all { meter.getPixel(it, 0) == 0 })
+                meter.recycle()
                 val buttons = all.filterIsInstance<ExtendedFloatingActionButton>()
                 assertEquals(listOf("Filter off", "Quiet steps on"), buttons.map { it.text.toString() })
                 for (button in buttons) {
